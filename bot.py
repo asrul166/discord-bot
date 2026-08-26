@@ -1,0 +1,189 @@
+import discord
+from discord.ext import commands
+import os
+import json
+
+# ====== CONFIG ======
+TOKEN = os.getenv("DISCORD_BOT_TOKEN")  # taruh token di environment variable, JANGAN hardcode
+
+WARNING_TITLE = "⚠️ DO NOT SEND MESSAGES HERE!"
+WARNING_DESC = "this channel is a **trap** for hacked accounts!\nsending any message here will result in a **softban**."
+
+STATE_FILE = "trap_state.json"  # nyimpen config tiap server: {guild_id: {trap_channel_id, count, pinned_message_id, log_channel_id}}
+
+# ====== INTENTS ======
+intents = discord.Intents.default()
+intents.message_content = True
+intents.members = True
+
+bot = commands.Bot(command_prefix="!", intents=intents)
+
+
+# ====== STATE HELPERS ======
+def load_state():
+    if os.path.exists(STATE_FILE):
+        with open(STATE_FILE, "r") as f:
+            return json.load(f)
+    return {}
+
+
+def save_state(state):
+    with open(STATE_FILE, "w") as f:
+        json.dump(state, f)
+
+
+state = load_state()  # key: str(guild_id) -> dict
+
+
+def get_guild_config(guild_id: int):
+    return state.get(str(guild_id))
+
+
+def set_guild_config(guild_id: int, **kwargs):
+    key = str(guild_id)
+    if key not in state:
+        state[key] = {"trap_channel_id": None, "count": 0, "pinned_message_id": None, "log_channel_id": None}
+    state[key].update(kwargs)
+    save_state(state)
+
+
+def build_warning_embed(count: int):
+    embed = discord.Embed(
+        title=WARNING_TITLE,
+        description=WARNING_DESC,
+        color=discord.Color.orange(),
+    )
+    embed.add_field(name="", value=f"❌ accounts caught: **{count}**", inline=False)
+    return embed
+
+
+async def ensure_pinned_warning(channel: discord.TextChannel, guild_id: int):
+    cfg = get_guild_config(guild_id)
+
+    if cfg.get("pinned_message_id"):
+        try:
+            msg = await channel.fetch_message(cfg["pinned_message_id"])
+            return msg
+        except (discord.NotFound, discord.Forbidden):
+            pass
+
+    msg = await channel.send(embed=build_warning_embed(cfg["count"]))
+    try:
+        await msg.pin()
+    except discord.Forbidden:
+        print(f"[{guild_id}] Gagal pin pesan, cek permission bot (Manage Messages).")
+
+    set_guild_config(guild_id, pinned_message_id=msg.id)
+    return msg
+
+
+async def update_pinned_warning(channel: discord.TextChannel, guild_id: int):
+    cfg = get_guild_config(guild_id)
+    msg = await ensure_pinned_warning(channel, guild_id)
+    try:
+        await msg.edit(embed=build_warning_embed(cfg["count"]))
+    except discord.HTTPException:
+        pass
+
+
+@bot.event
+async def on_ready():
+    print(f"Bot aktif sebagai {bot.user}, terhubung ke {len(bot.guilds)} server")
+    for guild in bot.guilds:
+        cfg = get_guild_config(guild.id)
+        if cfg and cfg.get("trap_channel_id"):
+            channel = bot.get_channel(cfg["trap_channel_id"])
+            if channel:
+                await ensure_pinned_warning(channel, guild.id)
+
+
+@bot.event
+async def on_message(message: discord.Message):
+    if message.author.bot or not message.guild:
+        return
+
+    cfg = get_guild_config(message.guild.id)
+
+    if cfg and cfg.get("trap_channel_id") == message.channel.id:
+        member = message.author
+
+        if message.id == cfg.get("pinned_message_id"):
+            return
+
+        try:
+            await message.delete()
+        except discord.Forbidden:
+            print(f"[{message.guild.id}] Gagal hapus pesan, cek permission bot (Manage Messages).")
+        except discord.NotFound:
+            pass
+
+        try:
+            await message.guild.ban(member, reason="Mengirim pesan di trap channel (indikasi bot/hack)", delete_message_seconds=86400)
+            await message.guild.unban(member, reason="Softban - unban otomatis setelah ban")
+            print(f"[{message.guild.id}] Softban diterapkan ke {member} ({member.id})")
+        except discord.Forbidden:
+            print(f"[{message.guild.id}] Gagal softban, cek permission bot (Ban Members) & role hierarchy.")
+
+        set_guild_config(message.guild.id, count=cfg["count"] + 1)
+        await update_pinned_warning(message.channel, message.guild.id)
+
+        log_channel_id = cfg.get("log_channel_id")
+        if log_channel_id:
+            log_channel = bot.get_channel(log_channel_id)
+            if log_channel:
+                embed = discord.Embed(
+                    title="🚨 Trap Channel Triggered",
+                    description=f"**User:** {member.mention} (`{member.id}`)\n**Aksi:** Softban",
+                    color=discord.Color.red(),
+                )
+                await log_channel.send(embed=embed)
+
+        return
+
+    await bot.process_commands(message)
+
+
+@bot.command()
+@commands.has_permissions(administrator=True)
+async def settrap(ctx, channel: discord.TextChannel = None):
+    """Set channel ini (atau channel yang di-mention) sebagai trap channel untuk server ini."""
+    target = channel or ctx.channel
+    set_guild_config(ctx.guild.id, trap_channel_id=target.id)
+    await ctx.send(f"✅ Trap channel di-set ke {target.mention} untuk server ini.")
+    await ensure_pinned_warning(target, ctx.guild.id)
+
+
+@bot.command()
+@commands.has_permissions(administrator=True)
+async def setlogchannel(ctx, channel: discord.TextChannel = None):
+    """Set channel log untuk notifikasi tiap ada yang kena trap."""
+    target = channel or ctx.channel
+    set_guild_config(ctx.guild.id, log_channel_id=target.id)
+    await ctx.send(f"✅ Log channel di-set ke {target.mention} untuk server ini.")
+
+
+@bot.command()
+async def trapstatus(ctx):
+    """Cek status konfigurasi trap untuk server ini."""
+    cfg = get_guild_config(ctx.guild.id)
+    if not cfg or not cfg.get("trap_channel_id"):
+        await ctx.send("Trap channel belum di-set di server ini. Pakai `!settrap #channel` dulu.")
+        return
+    channel = bot.get_channel(cfg["trap_channel_id"])
+    log_channel = bot.get_channel(cfg["log_channel_id"]) if cfg.get("log_channel_id") else None
+    await ctx.send(
+        f"**Trap channel:** {channel.mention if channel else 'tidak ditemukan'}\n"
+        f"**Accounts caught:** {cfg['count']}\n"
+        f"**Log channel:** {log_channel.mention if log_channel else 'tidak di-set'}"
+    )
+
+
+@bot.command()
+async def ping(ctx):
+    await ctx.send("pong")
+
+
+if __name__ == "__main__":
+    if not TOKEN:
+        raise SystemExit("DISCORD_BOT_TOKEN belum di-set di environment variable!")
+    bot.run(TOKEN)
