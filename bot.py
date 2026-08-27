@@ -113,11 +113,21 @@ def build_quote_image(avatar_bytes: bytes, quote_text: str, author_name: str) ->
     draw = ImageDraw.Draw(bg)
 
     # teks quote, wrap otomatis, ukuran font nyesuain panjang teks
-    max_text_width = int(W * 0.5)
-    font_size = 46
+    max_text_width = int(W * 0.55)
+
+    # font besar buat quote pendek, mengecil bertahap kalau kepanjangan
+    if len(quote_text) <= 30:
+        font_size = 72
+    elif len(quote_text) <= 60:
+        font_size = 58
+    elif len(quote_text) <= 100:
+        font_size = 46
+    else:
+        font_size = 38
+
     quote_font = _load_font(font_size, italic=True)
     lines = _wrap_text(draw, quote_text, quote_font, max_text_width)
-    while len(lines) > 5 and font_size > 22:
+    while len(lines) > 6 and font_size > 22:
         font_size -= 4
         quote_font = _load_font(font_size, italic=True)
         lines = _wrap_text(draw, quote_text, quote_font, max_text_width)
@@ -131,8 +141,8 @@ def build_quote_image(avatar_bytes: bytes, quote_text: str, author_name: str) ->
         draw.text((margin_x, start_y + i * line_height), line, font=quote_font, fill="white")
 
     # nama author di bawah quote
-    name_font = _load_font(26)
-    name_y = start_y + total_text_height + 20
+    name_font = _load_font(30)
+    name_y = start_y + total_text_height + 24
     draw.text((margin_x, name_y), f"- {author_name}", font=name_font, fill=(200, 200, 200))
 
     buf = io.BytesIO()
