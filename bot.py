@@ -15,7 +15,7 @@ STATE_FILE = "trap_state.json"  # nyimpen config tiap server: {guild_id: {trap_c
 # ====== MEDIA HELPER (auto-embed fixer) ======
 MEDIA_PATTERNS = [
     # (regex domain asli, domain pengganti)
-    (re.compile(r"(https?://)(www\.|vm\.|vt\.)?tiktok\.com", re.IGNORECASE), r"\1vxtiktok.com"),
+    (re.compile(r"(https?://)(www\.|vm\.|vt\.)?tiktok\.com", re.IGNORECASE), r"\1tnktok.com"),
     (re.compile(r"(https?://)(www\.)?instagram\.com", re.IGNORECASE), r"\1ddinstagram.com"),
     (re.compile(r"(https?://)(www\.)?(facebook\.com|fb\.watch)", re.IGNORECASE), r"\1facebookez.com"),
 ]
