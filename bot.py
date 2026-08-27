@@ -3,6 +3,9 @@ from discord.ext import commands
 import os
 import json
 import re
+import uuid
+import asyncio
+import yt_dlp
 
 # ====== CONFIG ======
 TOKEN = os.getenv("DISCORD_BOT_TOKEN")  # taruh token di environment variable, JANGAN hardcode
@@ -12,26 +15,35 @@ WARNING_DESC = "this channel is a **trap** for hacked accounts!\nsending any mes
 
 STATE_FILE = "trap_state.json"  # nyimpen config tiap server: {guild_id: {trap_channel_id, count, pinned_message_id, log_channel_id, media_helper}}
 
-# ====== MEDIA HELPER (auto-embed fixer) ======
-MEDIA_PATTERNS = [
-    # (regex domain asli, domain pengganti)
-    (re.compile(r"(https?://)(www\.|vm\.|vt\.)?tiktok\.com", re.IGNORECASE), r"\1tnktok.com"),
-    (re.compile(r"(https?://)(www\.)?instagram\.com", re.IGNORECASE), r"\1ddinstagram.com"),
-    (re.compile(r"(https?://)(www\.)?(facebook\.com|fb\.watch)", re.IGNORECASE), r"\1facebookez.com"),
-]
+# ====== MEDIA HELPER (download & re-upload video) ======
+MEDIA_URL_REGEX = re.compile(
+    r"https?://(?:www\.|vm\.|vt\.)?(?:tiktok\.com|instagram\.com|facebook\.com|fb\.watch)\S+",
+    re.IGNORECASE,
+)
 
-URL_REGEX = re.compile(r"https?://\S+")
+DOWNLOAD_DIR = "downloads"
+os.makedirs(DOWNLOAD_DIR, exist_ok=True)
+
+MAX_UPLOAD_BYTES = 24 * 1024 * 1024  # batas aman di bawah limit 25MB Discord (server non-boost)
 
 
-def fix_media_links(content: str):
-    """Cari link tiktok/ig/fb di content, return list link yang sudah di-convert (atau [] kalau gaada)."""
-    fixed_links = []
-    for url in URL_REGEX.findall(content):
-        for pattern, replacement in MEDIA_PATTERNS:
-            if pattern.search(url):
-                fixed_links.append(pattern.sub(replacement, url))
-                break
-    return fixed_links
+def find_media_urls(content: str):
+    return MEDIA_URL_REGEX.findall(content)
+
+
+def download_video(url: str) -> str:
+    """Download video pakai yt-dlp, return path file. Dijalanin di thread terpisah biar gak nge-block bot."""
+    filename = os.path.join(DOWNLOAD_DIR, f"{uuid.uuid4().hex}.mp4")
+    ydl_opts = {
+        "outtmpl": filename,
+        "format": "mp4/best",
+        "quiet": True,
+        "no_warnings": True,
+        "max_filesize": MAX_UPLOAD_BYTES,
+    }
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        ydl.download([url])
+    return filename
 
 
 # ====== INTENTS ======
@@ -171,16 +183,34 @@ async def on_message(message: discord.Message):
 
     # ====== MEDIA HELPER ======
     if cfg and cfg.get("media_helper"):
-        fixed_links = fix_media_links(message.content)
-        if fixed_links:
-            reply_text = "\n".join(fixed_links)
-            try:
-                await message.channel.send(
-                    f"🔗 Fixed embed dari **{message.author.display_name}**:\n{reply_text}"
-                )
-                await message.edit(suppress=True)  # matiin embed asli yang jelek dari pesan awal
-            except discord.HTTPException:
-                pass
+        urls = find_media_urls(message.content)
+        if urls:
+            async with message.channel.typing():
+                for url in urls:
+                    filepath = None
+                    try:
+                        filepath = await asyncio.to_thread(download_video, url)
+                        if os.path.getsize(filepath) > MAX_UPLOAD_BYTES:
+                            await message.channel.send(
+                                f"⚠️ Video dari **{message.author.display_name}** kegedean buat di-upload (>24MB), skip."
+                            )
+                            continue
+                        await message.channel.send(
+                            f"🎬 Video dari **{message.author.display_name}**:",
+                            file=discord.File(filepath),
+                        )
+                        try:
+                            await message.edit(suppress=True)  # matiin embed asli yang jelek dari pesan awal
+                        except discord.HTTPException:
+                            pass
+                    except Exception as e:
+                        print(f"[media_helper] Gagal download {url}: {e}")
+                        await message.channel.send(
+                            f"❌ Gagal proses link dari **{message.author.display_name}**, mungkin video private/kehapus."
+                        )
+                    finally:
+                        if filepath and os.path.exists(filepath):
+                            os.remove(filepath)
 
     await bot.process_commands(message)
 
