@@ -2,6 +2,7 @@ import discord
 from discord.ext import commands
 import os
 import json
+import re
 
 # ====== CONFIG ======
 TOKEN = os.getenv("DISCORD_BOT_TOKEN")  # taruh token di environment variable, JANGAN hardcode
@@ -9,7 +10,29 @@ TOKEN = os.getenv("DISCORD_BOT_TOKEN")  # taruh token di environment variable, J
 WARNING_TITLE = "⚠️ DO NOT SEND MESSAGES HERE!"
 WARNING_DESC = "this channel is a **trap** for hacked accounts!\nsending any message here will result in a **softban**."
 
-STATE_FILE = "trap_state.json"  # nyimpen config tiap server: {guild_id: {trap_channel_id, count, pinned_message_id, log_channel_id}}
+STATE_FILE = "trap_state.json"  # nyimpen config tiap server: {guild_id: {trap_channel_id, count, pinned_message_id, log_channel_id, media_helper}}
+
+# ====== MEDIA HELPER (auto-embed fixer) ======
+MEDIA_PATTERNS = [
+    # (regex domain asli, domain pengganti)
+    (re.compile(r"(https?://)(www\.|vm\.|vt\.)?tiktok\.com", re.IGNORECASE), r"\1vxtiktok.com"),
+    (re.compile(r"(https?://)(www\.)?instagram\.com", re.IGNORECASE), r"\1ddinstagram.com"),
+    (re.compile(r"(https?://)(www\.)?(facebook\.com|fb\.watch)", re.IGNORECASE), r"\1facebookez.com"),
+]
+
+URL_REGEX = re.compile(r"https?://\S+")
+
+
+def fix_media_links(content: str):
+    """Cari link tiktok/ig/fb di content, return list link yang sudah di-convert (atau [] kalau gaada)."""
+    fixed_links = []
+    for url in URL_REGEX.findall(content):
+        for pattern, replacement in MEDIA_PATTERNS:
+            if pattern.search(url):
+                fixed_links.append(pattern.sub(replacement, url))
+                break
+    return fixed_links
+
 
 # ====== INTENTS ======
 intents = discord.Intents.default()
@@ -42,7 +65,13 @@ def get_guild_config(guild_id: int):
 def set_guild_config(guild_id: int, **kwargs):
     key = str(guild_id)
     if key not in state:
-        state[key] = {"trap_channel_id": None, "count": 0, "pinned_message_id": None, "log_channel_id": None}
+        state[key] = {
+            "trap_channel_id": None,
+            "count": 0,
+            "pinned_message_id": None,
+            "log_channel_id": None,
+            "media_helper": False,  # default OFF, harus di-enable manual per server
+        }
     state[key].update(kwargs)
     save_state(state)
 
@@ -140,6 +169,19 @@ async def on_message(message: discord.Message):
 
         return
 
+    # ====== MEDIA HELPER ======
+    if cfg and cfg.get("media_helper"):
+        fixed_links = fix_media_links(message.content)
+        if fixed_links:
+            reply_text = "\n".join(fixed_links)
+            try:
+                await message.channel.send(
+                    f"🔗 Fixed embed dari **{message.author.display_name}**:\n{reply_text}"
+                )
+                await message.edit(suppress=True)  # matiin embed asli yang jelek dari pesan awal
+            except discord.HTTPException:
+                pass
+
     await bot.process_commands(message)
 
 
@@ -219,6 +261,18 @@ async def uncamp(ctx):
         await ctx.send("👋 Keluar dari voice channel.")
     else:
         await ctx.send("Bot lagi gak di voice channel manapun.")
+
+
+@bot.command()
+@commands.has_permissions(administrator=True)
+async def mediahelper(ctx, mode: str = None):
+    """Aktifin/matiin auto-embed fixer untuk TikTok/Instagram/Facebook. Contoh: !mediahelper on"""
+    if mode not in ("on", "off"):
+        await ctx.send("Pakai: `!mediahelper on` atau `!mediahelper off`")
+        return
+    set_guild_config(ctx.guild.id, media_helper=(mode == "on"))
+    status = "diaktifkan ✅" if mode == "on" else "dimatikan ❌"
+    await ctx.send(f"Media helper (auto-embed TikTok/IG/FB) {status} untuk server ini.")
 
 
 @bot.command()
