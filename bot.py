@@ -198,10 +198,14 @@ async def camp(ctx, *, channel_name: str = None):
         return
 
     voice_client = ctx.guild.voice_client
-    if voice_client and voice_client.is_connected():
-        await voice_client.move_to(target_vc)
-    else:
-        await target_vc.connect()
+    try:
+        if voice_client and voice_client.is_connected():
+            await voice_client.move_to(target_vc)
+        else:
+            await target_vc.connect()
+    except Exception as e:
+        await ctx.send(f"❌ Gagal join voice channel: `{e}`")
+        return
 
     await ctx.send(f"✅ Nongkrong di **{target_vc.name}**.")
 
