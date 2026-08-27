@@ -179,6 +179,45 @@ async def trapstatus(ctx):
 
 
 @bot.command()
+async def camp(ctx, *, channel_name: str = None):
+    """Bot join & nongkrong terus di voice channel kamu (atau channel yang disebut namanya)."""
+    target_vc = None
+
+    if channel_name:
+        target_vc = discord.utils.find(
+            lambda c: isinstance(c, discord.VoiceChannel) and c.name.lower() == channel_name.lower(),
+            ctx.guild.channels,
+        )
+        if not target_vc:
+            await ctx.send(f"❌ Voice channel bernama `{channel_name}` gak ketemu.")
+            return
+    elif ctx.author.voice and ctx.author.voice.channel:
+        target_vc = ctx.author.voice.channel
+    else:
+        await ctx.send("❌ Kamu harus join voice channel dulu, atau sebutin nama channel-nya: `!camp nama-channel`")
+        return
+
+    voice_client = ctx.guild.voice_client
+    if voice_client and voice_client.is_connected():
+        await voice_client.move_to(target_vc)
+    else:
+        await target_vc.connect()
+
+    await ctx.send(f"✅ Nongkrong di **{target_vc.name}**.")
+
+
+@bot.command()
+async def uncamp(ctx):
+    """Bot keluar dari voice channel."""
+    voice_client = ctx.guild.voice_client
+    if voice_client and voice_client.is_connected():
+        await voice_client.disconnect()
+        await ctx.send("👋 Keluar dari voice channel.")
+    else:
+        await ctx.send("Bot lagi gak di voice channel manapun.")
+
+
+@bot.command()
 async def ping(ctx):
     await ctx.send("pong")
 
