@@ -5,7 +5,10 @@ import json
 import re
 import uuid
 import asyncio
+import io
 import yt_dlp
+import aiohttp
+from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps
 
 # ====== CONFIG ======
 TOKEN = os.getenv("DISCORD_BOT_TOKEN")  # taruh token di environment variable, JANGAN hardcode
@@ -46,8 +49,106 @@ def download_video(url: str) -> str:
     return filename
 
 
-# ====== INTENTS ======
-intents = discord.Intents.default()
+# ====== QUOTE MAKER ======
+QUOTE_SIZE = (1024, 576)  # 16:9
+FONT_PATHS = [
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+]
+FONT_PATH_ITALIC = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf"
+
+
+def _load_font(size: int, italic: bool = False):
+    path = FONT_PATH_ITALIC if italic and os.path.exists(FONT_PATH_ITALIC) else None
+    if not path:
+        for p in FONT_PATHS:
+            if os.path.exists(p):
+                path = p
+                break
+    if path:
+        return ImageFont.truetype(path, size)
+    return ImageFont.load_default()
+
+
+def _wrap_text(draw, text, font, max_width):
+    words = text.split()
+    lines = []
+    current = ""
+    for word in words:
+        trial = f"{current} {word}".strip()
+        if draw.textlength(trial, font=font) <= max_width:
+            current = trial
+        else:
+            if current:
+                lines.append(current)
+            current = word
+    if current:
+        lines.append(current)
+    return lines
+
+
+def build_quote_image(avatar_bytes: bytes, quote_text: str, author_name: str) -> io.BytesIO:
+    """Bikin gambar quote: background foto profil (blur+gelap) + gradient + teks quote + nama."""
+    W, H = QUOTE_SIZE
+
+    # siapin background dari avatar: crop ke rasio 16:9, blur, gelapin
+    avatar = Image.open(io.BytesIO(avatar_bytes)).convert("RGB")
+    avatar = ImageOps.fit(avatar, (W, H), method=Image.LANCZOS)
+    bg = avatar.filter(ImageFilter.GaussianBlur(6))
+
+    # gradient gelap dari kiri (biar teks kebaca), makin terang ke kanan
+    gradient = Image.new("L", (W, H), 0)
+    grad_draw = ImageDraw.Draw(gradient)
+    for x in range(W):
+        # gelap penuh di 60% kiri, fade out ke kanan
+        if x < W * 0.55:
+            alpha = 235
+        else:
+            progress = (x - W * 0.55) / (W * 0.45)
+            alpha = int(235 * (1 - progress))
+        grad_draw.line([(x, 0), (x, H)], fill=alpha)
+    black = Image.new("RGB", (W, H), (10, 10, 10))
+    bg = Image.composite(black, bg, gradient)
+
+    draw = ImageDraw.Draw(bg)
+
+    # teks quote, wrap otomatis, ukuran font nyesuain panjang teks
+    max_text_width = int(W * 0.5)
+    font_size = 46
+    quote_font = _load_font(font_size, italic=True)
+    lines = _wrap_text(draw, quote_text, quote_font, max_text_width)
+    while len(lines) > 5 and font_size > 22:
+        font_size -= 4
+        quote_font = _load_font(font_size, italic=True)
+        lines = _wrap_text(draw, quote_text, quote_font, max_text_width)
+
+    line_height = int(font_size * 1.3)
+    total_text_height = line_height * len(lines)
+    start_y = (H - total_text_height) // 2 - 20
+    margin_x = 60
+
+    for i, line in enumerate(lines):
+        draw.text((margin_x, start_y + i * line_height), line, font=quote_font, fill="white")
+
+    # nama author di bawah quote
+    name_font = _load_font(26)
+    name_y = start_y + total_text_height + 20
+    draw.text((margin_x, name_y), f"- {author_name}", font=name_font, fill=(200, 200, 200))
+
+    buf = io.BytesIO()
+    bg.save(buf, format="PNG")
+    buf.seek(0)
+    return buf
+
+
+async def fetch_avatar_bytes(user: discord.abc.User) -> bytes:
+    avatar_url = user.display_avatar.replace(size=512, format="png").url
+    async with aiohttp.ClientSession() as session:
+        async with session.get(avatar_url) as resp:
+            return await resp.read()
+
+
+
 intents.message_content = True
 intents.members = True
 
@@ -303,6 +404,63 @@ async def mediahelper(ctx, mode: str = None):
     set_guild_config(ctx.guild.id, media_helper=(mode == "on"))
     status = "diaktifkan ✅" if mode == "on" else "dimatikan ❌"
     await ctx.send(f"Media helper (auto-embed TikTok/IG/FB) {status} untuk server ini.")
+
+
+@bot.command()
+async def quote(ctx, *, text: str = None):
+    """Bikin gambar quote. Reply ke pesan orang + ketik !quote (auto ambil teks & foto profil),
+    atau manual: !quote teks quote nya | Nama"""
+    target_user = None
+    quote_text = None
+
+    if ctx.message.reference:
+        # mode reply
+        try:
+            replied = await ctx.channel.fetch_message(ctx.message.reference.message_id)
+        except discord.NotFound:
+            await ctx.send("❌ Pesan yang di-reply gak ketemu.")
+            return
+        target_user = replied.author
+        quote_text = replied.content
+        if not quote_text:
+            await ctx.send("❌ Pesan yang di-reply gak ada teksnya (mungkin cuma gambar/attachment).")
+            return
+    elif text:
+        # mode manual: "!quote teks nya | Nama"
+        if "|" in text:
+            quote_text, name_part = text.rsplit("|", 1)
+            quote_text = quote_text.strip()
+            name_part = name_part.strip()
+            target_user = discord.utils.find(
+                lambda m: m.display_name.lower() == name_part.lower() or m.name.lower() == name_part.lower(),
+                ctx.guild.members,
+            )
+            author_display_name = target_user.display_name if target_user else name_part
+        else:
+            quote_text = text.strip()
+            target_user = ctx.author
+            author_display_name = target_user.display_name
+    else:
+        await ctx.send(
+            "Pakai salah satu cara:\n"
+            "• Reply ke pesan orang + ketik `!quote`\n"
+            "• Manual: `!quote teks quote nya | Nama`"
+        )
+        return
+
+    if target_user:
+        author_display_name = target_user.display_name
+
+    async with ctx.typing():
+        try:
+            avatar_source = target_user if target_user else ctx.author
+            avatar_bytes = await fetch_avatar_bytes(avatar_source)
+            image_buf = await asyncio.to_thread(build_quote_image, avatar_bytes, quote_text, author_display_name)
+        except Exception as e:
+            await ctx.send(f"❌ Gagal bikin quote: `{e}`")
+            return
+
+    await ctx.send(file=discord.File(image_buf, filename="quote.png"))
 
 
 @bot.command()
