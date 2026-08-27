@@ -51,22 +51,18 @@ def download_video(url: str) -> str:
 
 # ====== QUOTE MAKER ======
 QUOTE_SIZE = (1200, 630)
-FONT_PATHS = [
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-]
-FONT_PATH_ITALIC = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf"
+FONTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
+FONT_REGULAR = os.path.join(FONTS_DIR, "DejaVuSans.ttf")
+FONT_BOLD = os.path.join(FONTS_DIR, "DejaVuSans-Bold.ttf")
+FONT_ITALIC = os.path.join(FONTS_DIR, "DejaVuSans-Oblique.ttf")
 
 
 def _load_font(size: int, italic: bool = False):
-    path = FONT_PATH_ITALIC if italic and os.path.exists(FONT_PATH_ITALIC) else None
-    if not path:
-        for p in FONT_PATHS:
-            if os.path.exists(p):
-                path = p
-                break
-    if path:
+    path = FONT_ITALIC if italic else FONT_REGULAR
+    if os.path.exists(path):
         return ImageFont.truetype(path, size)
+    if os.path.exists(FONT_BOLD):
+        return ImageFont.truetype(FONT_BOLD, size)
     return ImageFont.load_default()
 
 
@@ -108,29 +104,38 @@ def _wrap_text(draw, text, font, max_width):
 def build_quote_image(avatar_bytes: bytes, quote_text: str, author_name: str, username: str = None) -> io.BytesIO:
     """Bikin gambar quote: foto profil tajam di kiri, sisanya hitam solid, teks di-center di area kanan."""
     W, H = QUOTE_SIZE
-    photo_width = int(W * 0.42)  # lebar area foto di kiri
+    photo_width = int(W * 0.42)  # lebar area foto di kiri (sebelum fade)
+    feather = 180  # lebar zona transisi foto -> hitam
     quote_text = strip_emoji(quote_text) or "..."
 
-    # canvas hitam solid
-    bg = Image.new("RGB", (W, H), (0, 0, 0))
-
-    # foto profil tajam (gak diblur), crop biar pas ngisi area kiri
+    # siapin foto profil, crop biar penuh dari kiri, extend dikit ke kanan biar ke-cover pas fade
+    photo_extended_width = min(W, photo_width + feather)
     avatar = Image.open(io.BytesIO(avatar_bytes)).convert("RGB")
-    avatar = ImageOps.fit(avatar, (photo_width, H), method=Image.LANCZOS)
-    bg.paste(avatar, (0, 0))
+    avatar = ImageOps.fit(avatar, (photo_extended_width, H), method=Image.LANCZOS)
 
-    # feather halus di seam biar transisi foto -> hitam gak keliatan patah
-    feather_width = 60
-    gradient = Image.new("L", (feather_width, H), 0)
-    grad_draw = ImageDraw.Draw(gradient)
-    for x in range(feather_width):
-        alpha = int(255 * (1 - x / feather_width))
-        grad_draw.line([(x, 0), (x, H)], fill=alpha)
-    dark_strip = Image.new("RGB", (feather_width, H), (0, 0, 0))
-    seam_area = bg.crop((photo_width - feather_width, 0, photo_width, H))
-    blended = Image.composite(dark_strip, seam_area, gradient)
-    bg.paste(blended, (photo_width - feather_width, 0))
+    # layer foto full-canvas (sisanya hitam), dan canvas hitam polos
+    photo_layer = Image.new("RGB", (W, H), (0, 0, 0))
+    photo_layer.paste(avatar, (0, 0))
+    black_layer = Image.new("RGB", (W, H), (0, 0, 0))
 
+    # mask: solid putih (tampilin foto) sampai photo_width, fade halus ke hitam sepanjang `feather`
+    mask = Image.new("L", (W, H), 0)
+    mask_draw = ImageDraw.Draw(mask)
+    fade_start = photo_width - feather // 2
+    fade_end = photo_width + feather // 2
+    for x in range(W):
+        if x < fade_start:
+            alpha = 255
+        elif x > fade_end:
+            alpha = 0
+        else:
+            progress = (x - fade_start) / (fade_end - fade_start)
+            # smoothstep biar transisinya halus, gak linear kaku
+            smooth = progress * progress * (3 - 2 * progress)
+            alpha = int(255 * (1 - smooth))
+        mask_draw.line([(x, 0), (x, H)], fill=alpha)
+
+    bg = Image.composite(photo_layer, black_layer, mask)
     draw = ImageDraw.Draw(bg)
 
     # area teks: dari tepi foto sampai tepi kanan
