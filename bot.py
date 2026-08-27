@@ -50,7 +50,7 @@ def download_video(url: str) -> str:
 
 
 # ====== QUOTE MAKER ======
-QUOTE_SIZE = (1024, 576)  # 16:9
+QUOTE_SIZE = (1200, 630)
 FONT_PATHS = [
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -70,6 +70,24 @@ def _load_font(size: int, italic: bool = False):
     return ImageFont.load_default()
 
 
+EMOJI_PATTERN = re.compile(
+    "["
+    "\U0001F300-\U0001FAFF"
+    "\U00002600-\U000027BF"
+    "\U0001F1E6-\U0001F1FF"
+    "\U00002700-\U000027BF"
+    "\U0001F900-\U0001F9FF"
+    "\U00002190-\U000021FF"
+    "\U00002B00-\U00002BFF"
+    "]+",
+    flags=re.UNICODE,
+)
+
+
+def strip_emoji(text: str) -> str:
+    return EMOJI_PATTERN.sub("", text).strip()
+
+
 def _wrap_text(draw, text, font, max_width):
     words = text.split()
     lines = []
@@ -87,43 +105,50 @@ def _wrap_text(draw, text, font, max_width):
     return lines
 
 
-def build_quote_image(avatar_bytes: bytes, quote_text: str, author_name: str) -> io.BytesIO:
-    """Bikin gambar quote: background foto profil (blur+gelap) + gradient + teks quote + nama."""
+def build_quote_image(avatar_bytes: bytes, quote_text: str, author_name: str, username: str = None) -> io.BytesIO:
+    """Bikin gambar quote: foto profil tajam di kiri, sisanya hitam solid, teks di-center di area kanan."""
     W, H = QUOTE_SIZE
+    photo_width = int(W * 0.42)  # lebar area foto di kiri
+    quote_text = strip_emoji(quote_text) or "..."
 
-    # siapin background dari avatar: crop ke rasio 16:9, blur, gelapin
+    # canvas hitam solid
+    bg = Image.new("RGB", (W, H), (0, 0, 0))
+
+    # foto profil tajam (gak diblur), crop biar pas ngisi area kiri
     avatar = Image.open(io.BytesIO(avatar_bytes)).convert("RGB")
-    avatar = ImageOps.fit(avatar, (W, H), method=Image.LANCZOS)
-    bg = avatar.filter(ImageFilter.GaussianBlur(6))
+    avatar = ImageOps.fit(avatar, (photo_width, H), method=Image.LANCZOS)
+    bg.paste(avatar, (0, 0))
 
-    # gradient gelap dari kiri (biar teks kebaca), makin terang ke kanan
-    gradient = Image.new("L", (W, H), 0)
+    # feather halus di seam biar transisi foto -> hitam gak keliatan patah
+    feather_width = 60
+    gradient = Image.new("L", (feather_width, H), 0)
     grad_draw = ImageDraw.Draw(gradient)
-    for x in range(W):
-        # gelap penuh di 60% kiri, fade out ke kanan
-        if x < W * 0.55:
-            alpha = 235
-        else:
-            progress = (x - W * 0.55) / (W * 0.45)
-            alpha = int(235 * (1 - progress))
+    for x in range(feather_width):
+        alpha = int(255 * (1 - x / feather_width))
         grad_draw.line([(x, 0), (x, H)], fill=alpha)
-    black = Image.new("RGB", (W, H), (10, 10, 10))
-    bg = Image.composite(black, bg, gradient)
+    dark_strip = Image.new("RGB", (feather_width, H), (0, 0, 0))
+    seam_area = bg.crop((photo_width - feather_width, 0, photo_width, H))
+    blended = Image.composite(dark_strip, seam_area, gradient)
+    bg.paste(blended, (photo_width - feather_width, 0))
 
     draw = ImageDraw.Draw(bg)
 
-    # teks quote, wrap otomatis, ukuran font nyesuain panjang teks
-    max_text_width = int(W * 0.55)
+    # area teks: dari tepi foto sampai tepi kanan
+    text_area_x0 = photo_width + 40
+    text_area_x1 = W - 60
+    max_text_width = text_area_x1 - text_area_x0
 
     # font besar buat quote pendek, mengecil bertahap kalau kepanjangan
-    if len(quote_text) <= 30:
-        font_size = 72
-    elif len(quote_text) <= 60:
-        font_size = 58
-    elif len(quote_text) <= 100:
-        font_size = 46
+    if len(quote_text) <= 20:
+        font_size = 88
+    elif len(quote_text) <= 40:
+        font_size = 68
+    elif len(quote_text) <= 70:
+        font_size = 54
+    elif len(quote_text) <= 110:
+        font_size = 42
     else:
-        font_size = 38
+        font_size = 34
 
     quote_font = _load_font(font_size, italic=True)
     lines = _wrap_text(draw, quote_text, quote_font, max_text_width)
@@ -132,18 +157,40 @@ def build_quote_image(avatar_bytes: bytes, quote_text: str, author_name: str) ->
         quote_font = _load_font(font_size, italic=True)
         lines = _wrap_text(draw, quote_text, quote_font, max_text_width)
 
-    line_height = int(font_size * 1.3)
-    total_text_height = line_height * len(lines)
-    start_y = (H - total_text_height) // 2 - 20
-    margin_x = 60
+    line_height = int(font_size * 1.25)
+    name_font_size = max(24, int(font_size * 0.42))
+    username_font_size = max(16, int(font_size * 0.28))
+    name_font = _load_font(name_font_size, italic=True)
+    username_font = _load_font(username_font_size)
 
-    for i, line in enumerate(lines):
-        draw.text((margin_x, start_y + i * line_height), line, font=quote_font, fill="white")
+    block_height = (
+        line_height * len(lines)
+        + 18  # jarak quote -> nama
+        + name_font_size
+        + (10 + username_font_size if username else 0)
+    )
+    start_y = (H - block_height) // 2
 
-    # nama author di bawah quote
-    name_font = _load_font(30)
-    name_y = start_y + total_text_height + 24
-    draw.text((margin_x, name_y), f"- {author_name}", font=name_font, fill=(200, 200, 200))
+    # gambar tiap baris quote, di-center horizontal di area teks
+    y = start_y
+    for line in lines:
+        line_width = draw.textlength(line, font=quote_font)
+        x = text_area_x0 + (max_text_width - line_width) // 2
+        draw.text((x, y), line, font=quote_font, fill="white")
+        y += line_height
+
+    y += 18
+    name_text = f"- {author_name}"
+    name_width = draw.textlength(name_text, font=name_font)
+    x = text_area_x0 + (max_text_width - name_width) // 2
+    draw.text((x, y), name_text, font=name_font, fill="white")
+    y += name_font_size + 10
+
+    if username:
+        uname_text = f"@{username}"
+        uname_width = draw.textlength(uname_text, font=username_font)
+        x = text_area_x0 + (max_text_width - uname_width) // 2
+        draw.text((x, y), uname_text, font=username_font, fill=(150, 150, 150))
 
     buf = io.BytesIO()
     bg.save(buf, format="PNG")
@@ -466,7 +513,8 @@ async def quote(ctx, *, text: str = None):
         try:
             avatar_source = target_user if target_user else ctx.author
             avatar_bytes = await fetch_avatar_bytes(avatar_source)
-            image_buf = await asyncio.to_thread(build_quote_image, avatar_bytes, quote_text, author_display_name)
+            username = target_user.name if target_user else None
+            image_buf = await asyncio.to_thread(build_quote_image, avatar_bytes, quote_text, author_display_name, username)
         except Exception as e:
             await ctx.send(f"❌ Gagal bikin quote: `{e}`")
             return
