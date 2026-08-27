@@ -148,7 +148,8 @@ async def fetch_avatar_bytes(user: discord.abc.User) -> bytes:
             return await resp.read()
 
 
-
+# ====== INTENTS ======
+intents = discord.Intents.default()
 intents.message_content = True
 intents.members = True
 
