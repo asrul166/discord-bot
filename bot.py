@@ -186,7 +186,7 @@ async def on_message(message: discord.Message):
 
 
 @bot.command()
-@commands.has_permissions(administrator=True)
+@commands.has_permissions(manage_guild=True)
 async def settrap(ctx, channel: discord.TextChannel = None):
     """Set channel ini (atau channel yang di-mention) sebagai trap channel untuk server ini."""
     target = channel or ctx.channel
@@ -196,7 +196,7 @@ async def settrap(ctx, channel: discord.TextChannel = None):
 
 
 @bot.command()
-@commands.has_permissions(administrator=True)
+@commands.has_permissions(manage_guild=True)
 async def setlogchannel(ctx, channel: discord.TextChannel = None):
     """Set channel log untuk notifikasi tiap ada yang kena trap."""
     target = channel or ctx.channel
@@ -264,7 +264,7 @@ async def uncamp(ctx):
 
 
 @bot.command()
-@commands.has_permissions(administrator=True)
+@commands.has_permissions(manage_guild=True)
 async def mediahelper(ctx, mode: str = None):
     """Aktifin/matiin auto-embed fixer untuk TikTok/Instagram/Facebook. Contoh: !mediahelper on"""
     if mode not in ("on", "off"):
