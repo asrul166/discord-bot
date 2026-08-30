@@ -8,6 +8,8 @@ import asyncio
 import io
 import unicodedata
 import hashlib
+import random
+import datetime
 import yt_dlp
 import aiohttp
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps
@@ -391,8 +393,126 @@ def build_ship_image(avatar1_bytes: bytes, avatar2_bytes: bytes, pct: int) -> io
     return buf
 
 
-# ====== INTENTS ======
-intents = discord.Intents.default()
+# ====== RATE ======
+RATE_TIERS = [
+    (10, "Astaghfirullah... {emoji}"),
+    (30, "Yah lumayan lah, masih ada harapan {emoji}"),
+    (50, "Standar-standar aja sih {emoji}"),
+    (70, "Wih lumayan tinggi nih! {emoji}"),
+    (90, "GILA TINGGI BANGET {emoji}"),
+    (101, "PERFECT SCORE! Gak masuk akal ini {emoji}"),
+]
+RATE_EMOJIS = ["💀", "😭", "😐", "👀", "🔥", "👑"]
+
+
+def compute_rate_score(user_id: int, category: str) -> int:
+    combined = f"{user_id}::{category.lower().strip()}"
+    digest = hashlib.md5(combined.encode()).hexdigest()
+    return int(digest, 16) % 101
+
+
+def get_rate_comment(score: int) -> str:
+    for i, (threshold, template) in enumerate(RATE_TIERS):
+        if score <= threshold:
+            return template.format(emoji=RATE_EMOJIS[i])
+    return RATE_TIERS[-1][1].format(emoji=RATE_EMOJIS[-1])
+
+
+# ====== NASIB (ramalan harian ngaco) ======
+NASIB_LIST = [
+    "Hari ini rezekimu lancar, asal jangan rebahan mulu.",
+    "Hati-hati, ada drama kecil menghampiri hari ini. Diem aja, jangan ikutan.",
+    "Kamu bakal dapet chat penting. Atau cuma promo online shop, siapa tau.",
+    "Keuanganmu hari ini stabil... di angka nol.",
+    "Ada yang mikirin kamu hari ini. Kemungkinan besar debt collector.",
+    "Energi kamu lagi tinggi banget, cocok buat produktif atau war diskon.",
+    "Jangan buka aib orang hari ini, karma cepat banget muternya.",
+    "Cocok buat mager, alam semesta juga lagi males gerak.",
+    "Ada kejutan kecil nunggu, mungkin cuma paket yang lama nyampe.",
+    "Waspada typo pas chat gebetan hari ini.",
+    "Rejeki nomplok kemungkinan kecil, tapi tetep semangat ya.",
+    "Hari yang cocok buat mulai hal baru, atau tidur lagi abis baca ini.",
+    "Ada yang gosipin kamu dikit, santai aja gak penting-penting amat.",
+    "Kans ketemu jodoh hari ini: 2%. Tapi kans ketemu kucing lucu: 98%.",
+    "Ide bagus muncul di kepala kamu hari ini, jangan lupa dicatet.",
+]
+
+
+def get_daily_fortune(user_id: int) -> str:
+    today = datetime.date.today().isoformat()
+    combined = f"{user_id}::{today}"
+    digest = hashlib.md5(combined.encode()).hexdigest()
+    index = int(digest, 16) % len(NASIB_LIST)
+    return NASIB_LIST[index]
+
+
+# ====== WANTED POSTER ======
+def build_wanted_poster(avatar_bytes: bytes, name: str) -> io.BytesIO:
+    W, H = 700, 900
+    sepia_bg = (222, 197, 145)
+    border_color = (60, 40, 20)
+
+    bg = Image.new("RGB", (W, H), sepia_bg)
+    draw = ImageDraw.Draw(bg)
+
+    # border tebal ala poster koboi jadul
+    border = 20
+    draw.rectangle((border, border, W - border, H - border), outline=border_color, width=6)
+
+    title_font = _load_font(90, italic=False)
+    title_text = "WANTED"
+    title_w = draw.textlength(title_text, font=title_font)
+    draw.text(((W - title_w) // 2, 50), title_text, font=title_font, fill=border_color)
+
+    sub_font = _load_font(28, italic=True)
+    sub_text = "DEAD OR ALIVE"
+    sub_w = draw.textlength(sub_text, font=sub_font)
+    draw.text(((W - sub_w) // 2, 155), sub_text, font=sub_font, fill=border_color)
+
+    # avatar diconvert sepia/grayscale biar berasa foto jadul
+    avatar_size = 460
+    avatar = Image.open(io.BytesIO(avatar_bytes)).convert("L")
+    avatar = ImageOps.fit(avatar, (avatar_size, avatar_size), method=Image.LANCZOS)
+    avatar_sepia = ImageOps.colorize(avatar, black=(40, 25, 10), white=(230, 205, 160))
+    avatar_x = (W - avatar_size) // 2
+    avatar_y = 210
+    bg.paste(avatar_sepia, (avatar_x, avatar_y))
+    draw.rectangle(
+        (avatar_x - 4, avatar_y - 4, avatar_x + avatar_size + 4, avatar_y + avatar_size + 4),
+        outline=border_color, width=4,
+    )
+
+    name_font = _load_font(46, italic=False)
+    name_w = draw.textlength(name.upper(), font=name_font)
+    name_y = avatar_y + avatar_size + 30
+    draw.text(((W - name_w) // 2, name_y), name.upper(), font=name_font, fill=border_color)
+
+    reward = random.choice([500, 750, 1000, 2500, 5000, 10000, 50000, 100000, 999999])
+    reward_font = _load_font(34, italic=False)
+    reward_text = f"REWARD: Rp {reward:,}".replace(",", ".")
+    reward_w = draw.textlength(reward_text, font=reward_font)
+    draw.text(((W - reward_w) // 2, name_y + 65), reward_text, font=reward_font, fill=border_color)
+
+    charge_font = _load_font(20, italic=True)
+    charges = random.choice([
+        "atas tuduhan: gabut berlebihan",
+        "atas tuduhan: PHP tingkat dewa",
+        "atas tuduhan: war diskon tengah malam",
+        "atas tuduhan: spoiler tanpa peringatan",
+        "atas tuduhan: ghosting massal",
+        "atas tuduhan: julid tapi baperan",
+        "atas tuduhan: nyolong pisang di dapur kantor",
+    ])
+    charge_w = draw.textlength(charges, font=charge_font)
+    draw.text(((W - charge_w) // 2, name_y + 115), charges, font=charge_font, fill=(80, 60, 40))
+
+    buf = io.BytesIO()
+    bg.save(buf, format="PNG")
+    buf.seek(0)
+    return buf
+
+
+
 intents.message_content = True
 intents.members = True
 
@@ -807,6 +927,37 @@ async def resetship(ctx):
     new_salt = uuid.uuid4().hex
     set_guild_config(ctx.guild.id, ship_salt=new_salt)
     await ctx.send("🔄 Semua hasil ship di server ini udah di-reset! Coba `!ship` lagi buat hasil baru.")
+
+
+@bot.command()
+async def rate(ctx, user: discord.Member = None, *, category: str = "ganteng/cantik"):
+    """Kasih skor random (tapi konsisten) ke orang. Contoh: !rate @user ganteng"""
+    target = user or ctx.author
+    score = compute_rate_score(target.id, category)
+    comment = get_rate_comment(score)
+    await ctx.send(f"**{target.display_name}** tingkat *{category}*: **{score}/100**\n{comment}")
+
+
+@bot.command()
+async def nasib(ctx):
+    """Ramalan ngaco harian, ganti tiap hari."""
+    fortune = get_daily_fortune(ctx.author.id)
+    await ctx.send(f"🔮 **Nasib {ctx.author.display_name} hari ini:**\n{fortune}")
+
+
+@bot.command()
+async def wanted(ctx, user: discord.Member = None):
+    """Bikin poster buronan ala koboi jadul dari foto profil. Contoh: !wanted @user"""
+    target = user or ctx.author
+    async with ctx.typing():
+        try:
+            avatar_bytes = await fetch_avatar_bytes(target)
+            name = normalize_font_safe(target.display_name)
+            image_buf = await asyncio.to_thread(build_wanted_poster, avatar_bytes, name)
+        except Exception as e:
+            await ctx.send(f"❌ Gagal bikin poster: `{e}`")
+            return
+    await ctx.send(file=discord.File(image_buf, filename="wanted.png"))
 
 
 @bot.command()
