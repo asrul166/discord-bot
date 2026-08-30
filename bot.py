@@ -309,9 +309,10 @@ SHIP_CAPTIONS = [
 ]
 
 
-def compute_ship_percentage(id1: int, id2: int) -> int:
-    """Persentase konsisten buat pasangan yang sama, biar gak random tiap dipanggil ulang."""
-    combined = "-".join(sorted([str(id1), str(id2)]))
+def compute_ship_percentage(id1: int, id2: int, salt: str = "") -> int:
+    """Persentase konsisten buat pasangan yang sama, biar gak random tiap dipanggil ulang.
+    `salt` beda -> hasil semua pasangan berubah (dipake buat fitur reset)."""
+    combined = "-".join(sorted([str(id1), str(id2)])) + f"::{salt}"
     digest = hashlib.md5(combined.encode()).hexdigest()
     return int(digest, 16) % 101
 
@@ -428,6 +429,7 @@ def set_guild_config(guild_id: int, **kwargs):
             "log_channel_id": None,
             "media_helper": True,  # default ON, gak perlu di-enable manual lagi
             "anti_phishing": False,  # default OFF, harus di-enable manual per server
+            "ship_salt": "",  # diganti tiap !resetship dipanggil, biar hasil ship berubah semua
         }
     state[key].update(kwargs)
     save_state(state)
@@ -784,7 +786,9 @@ async def ship(ctx, user1: discord.Member, user2: discord.Member = None):
         try:
             avatar1 = await fetch_avatar_bytes(user1)
             avatar2 = await fetch_avatar_bytes(user2)
-            pct = compute_ship_percentage(user1.id, user2.id)
+            cfg = get_guild_config(ctx.guild.id) or {}
+            salt = cfg.get("ship_salt", "")
+            pct = compute_ship_percentage(user1.id, user2.id, salt)
             image_buf = await asyncio.to_thread(build_ship_image, avatar1, avatar2, pct)
         except Exception as e:
             await ctx.send(f"❌ Gagal bikin ship: `{e}`")
@@ -794,6 +798,15 @@ async def ship(ctx, user1: discord.Member, user2: discord.Member = None):
         content=f"**{user1.display_name}** 💞 **{user2.display_name}**",
         file=discord.File(image_buf, filename="ship.png"),
     )
+
+
+@bot.command()
+@commands.has_permissions(manage_guild=True)
+async def resetship(ctx):
+    """Reset semua hasil !ship di server ini, biar persentase pasangan berubah semua."""
+    new_salt = uuid.uuid4().hex
+    set_guild_config(ctx.guild.id, ship_salt=new_salt)
+    await ctx.send("🔄 Semua hasil ship di server ini udah di-reset! Coba `!ship` lagi buat hasil baru.")
 
 
 @bot.command()
