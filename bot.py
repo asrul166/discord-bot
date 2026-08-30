@@ -6,6 +6,7 @@ import re
 import uuid
 import asyncio
 import io
+import unicodedata
 import yt_dlp
 import aiohttp
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps
@@ -27,14 +28,27 @@ MEDIA_URL_REGEX = re.compile(
 DOWNLOAD_DIR = "downloads"
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
-MAX_UPLOAD_BYTES = 24 * 1024 * 1024  # batas aman di bawah limit 25MB Discord (server non-boost)
+# limit upload Discord ikut boost tier server (berlaku sama buat bot maupun member biasa)
+UPLOAD_LIMITS_BY_TIER = {
+    0: 25 * 1024 * 1024,
+    1: 25 * 1024 * 1024,
+    2: 50 * 1024 * 1024,
+    3: 100 * 1024 * 1024,
+}
+SAFETY_MARGIN = 512 * 1024  # dikurangin dikit dari limit asli biar ada ruang buat overhead
+
+
+def get_max_upload_bytes(guild: discord.Guild) -> int:
+    tier = getattr(guild, "premium_tier", 0) or 0
+    limit = UPLOAD_LIMITS_BY_TIER.get(tier, UPLOAD_LIMITS_BY_TIER[0])
+    return limit - SAFETY_MARGIN
 
 
 def find_media_urls(content: str):
     return MEDIA_URL_REGEX.findall(content)
 
 
-def download_video(url: str) -> str:
+def download_video(url: str, max_bytes: int) -> str:
     """Download video pakai yt-dlp, return path file. Dijalanin di thread terpisah biar gak nge-block bot."""
     filename = os.path.join(DOWNLOAD_DIR, f"{uuid.uuid4().hex}.mp4")
     ydl_opts = {
@@ -42,7 +56,7 @@ def download_video(url: str) -> str:
         "format": "mp4/best",
         "quiet": True,
         "no_warnings": True,
-        "max_filesize": MAX_UPLOAD_BYTES,
+        "max_filesize": max_bytes,
     }
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         ydl.download([url])
@@ -84,6 +98,17 @@ def strip_emoji(text: str) -> str:
     return EMOJI_PATTERN.sub("", text).strip()
 
 
+def normalize_font_safe(text: str) -> str:
+    """Convert karakter unicode stylized (math alphanumeric symbols dkk) balik ke huruf normal,
+    biar gak muncul kotak putih pas dirender pakai font yang gak support glyph itu."""
+    if not text:
+        return text
+    normalized = unicodedata.normalize("NFKD", text)
+    ascii_version = normalized.encode("ascii", "ignore").decode("ascii").strip()
+    # kalau abis di-strip malah kosong (misal nama isinya emoji/simbol doang), balikin teks asli
+    return ascii_version if ascii_version else text
+
+
 def _wrap_text(draw, text, font, max_width):
     words = text.split()
     lines = []
@@ -107,6 +132,9 @@ def build_quote_image(avatar_bytes: bytes, quote_text: str, author_name: str, us
     photo_width = int(W * 0.42)  # lebar area foto di kiri (sebelum fade)
     feather = 180  # lebar zona transisi foto -> hitam
     quote_text = strip_emoji(quote_text) or "..."
+    quote_text = normalize_font_safe(quote_text)
+    author_name = normalize_font_safe(author_name)
+    username = normalize_font_safe(username) if username else username
 
     # siapin foto profil, crop biar penuh dari kiri, extend dikit ke kanan biar ke-cover pas fade
     photo_extended_width = min(W, photo_width + feather)
@@ -349,14 +377,18 @@ async def on_message(message: discord.Message):
     if cfg and cfg.get("media_helper"):
         urls = find_media_urls(message.content)
         if urls:
+            max_bytes = get_max_upload_bytes(message.guild)
+            max_mb = max_bytes // (1024 * 1024)
             async with message.channel.typing():
                 for url in urls:
                     filepath = None
                     try:
-                        filepath = await asyncio.to_thread(download_video, url)
-                        if os.path.getsize(filepath) > MAX_UPLOAD_BYTES:
+                        filepath = await asyncio.to_thread(download_video, url, max_bytes)
+                        if os.path.getsize(filepath) > max_bytes:
                             await message.channel.send(
-                                f"⚠️ Video dari **{message.author.display_name}** kegedean buat di-upload (>24MB), skip."
+                                f"⚠️ Video dari **{message.author.display_name}** kegedean buat di-upload "
+                                f"(limit server ini {max_mb}MB). Boost server bisa naikin limit ini. "
+                                f"Link asli: {url}"
                             )
                             continue
                         await message.channel.send(
