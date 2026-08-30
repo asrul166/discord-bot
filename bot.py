@@ -512,7 +512,8 @@ def build_wanted_poster(avatar_bytes: bytes, name: str) -> io.BytesIO:
     return buf
 
 
-
+# ====== INTENTS ======
+intents = discord.Intents.default()
 intents.message_content = True
 intents.members = True
 
