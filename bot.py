@@ -304,11 +304,11 @@ async def fetch_avatar_bytes(user: discord.abc.User) -> bytes:
 
 # ====== SHIP ======
 SHIP_CAPTIONS = [
-    (20, "Yah, mending temenan aja deh 💀"),
+    (20, "Yah, mending temenan aja deh :>"),
     (40, "Hmm, agak maksa sih tapi boleh dicoba"),
     (60, "Lumayan nih, ada potensi!"),
     (80, "Cocok banget, tinggal nembak aja!"),
-    (101, "MATCH SEMPURNA! Nikahin aja sekalian 💍"),
+    (101, "MATCH SEMPURNA! Nikahin aja sekalian "),
 ]
 
 
@@ -397,7 +397,7 @@ def build_ship_image(avatar1_bytes: bytes, avatar2_bytes: bytes, pct: int) -> io
 # ====== RATE ======
 RATE_TIERS = [
     (10, "Astaghfirullah... {emoji}"),
-    (30, "Yah lumayan lah, masih ada harapan {emoji}"),
+    (30, "Not bad lah ya {emoji}"),
     (50, "Standar-standar aja sih {emoji}"),
     (70, "Wih lumayan tinggi nih! {emoji}"),
     (90, "GILA TINGGI BANGET {emoji}"),
@@ -465,6 +465,7 @@ JODOH_COMMENTS = [
     "Random doang sih, jangan baper.",
     "Semesta udah ngatur, tinggal eksekusi.",
     "Modal nekat aja dulu, gaskeun.",
+    'kiw"',
 ]
 
 
@@ -548,6 +549,7 @@ def build_wanted_poster(avatar_bytes: bytes, name: str) -> io.BytesIO:
         "atas tuduhan: ghosting massal",
         "atas tuduhan: julid tapi baperan",
         "atas tuduhan: nyolong pisang di dapur kantor",
+        "atas tuduhan: matiin streak amani",
     ])
     charge_w = draw.textlength(charges, font=charge_font)
     draw.text(((W - charge_w) // 2, name_y + 115), charges, font=charge_font, fill=(80, 60, 40))
@@ -558,13 +560,403 @@ def build_wanted_poster(avatar_bytes: bytes, name: str) -> io.BytesIO:
     return buf
 
 
+# ====== ROASTING ======
+ROASTING_LIST = [
+    "Katanya sibuk, tapi Discord online terus. Kesibukanmu cuma pindah-pindah channel.",
+    "Online jam 3 pagi terus, besoknya ngeluh hidup gak produktif. Bro, penyebabnya lagi online.",
+    "Kamu bukan nocturnal, kamu cuma gak punya kehidupan di siang hari.",
+    "Discord status-mu lebih aktif daripada kehidupan sosialmu.",
+    "Katanya mau tidur cepat, tapi jam 2 pagi masih debat sama orang random di Discord.",
+    "Kalau Discord kasih penghargaan buat orang paling gak punya kehidupan, kamu udah verified.",
+    
+    "Wishlist belanjaanmu lebih panjang daripada daftar pencapaian hidupmu.",
+    "Keranjang Shopee penuh, saldo rekening kosong. Sebuah hubungan yang toxic tapi dipertahankan.",
+    "Kamu punya 99 wishlist dan 0 checkout. Bahkan barang-barangnya udah pasrah gak akan dibeli.",
+    "Setiap lihat diskon langsung merasa miskin kalau gak beli, padahal beli juga bikin miskin.",
+    "Financial planning-mu cuma: 'nanti juga ada uang'.",
+    "Dompetmu bukan kosong, cuma sedang menjalani fase minimalisme ekstrem.",
+    "Saldo rekening tinggal Rp20 ribu tapi masih browsing barang seharga Rp2 juta dengan penuh harapan.",
+    "Kamu kalau miskin bukan karena keadaan, tapi karena terlalu sering bilang 'murah ini'.",
+    
+    "Chat 'wkwk' dari orang lain bisa kamu analisis selama 45 menit kayak sedang memecahkan kasus kriminal.",
+    "Dia cuma bilang 'iya', kamu sudah bikin tiga kemungkinan hubungan, dua skenario putus, dan satu playlist galau.",
+    "Kamu bukan overthinking. Otakmu cuma terlalu banyak waktu luang.",
+    "Tanda titik di chat orang bisa kamu tafsirkan lebih serius daripada skripsi.",
+    "Kalau dia lama balas, kamu langsung buka profilnya, last seen, playlist, story, sampai jejak digital leluhurnya.",
+    "Kamu bisa membaca satu chat berkali-kali dan tetap menemukan makna baru yang sebenarnya gak ada.",
+    "Dia bilang 'hehe', kamu kira itu kode. Bro, itu cuma hehe.",
+    "Kamu kalau ditanya 'kenapa belum move on?' jawabannya pasti 'siapa bilang belum?' sambil stalking lima menit kemudian.",
+    "Move on-mu bukan gagal, cuma belum pernah dimulai.",
+    
+    "Alarm bunyi sepuluh kali dan semuanya kamu snooze. Bahkan alarm sudah kehilangan kepercayaan padamu.",
+    "Kamu bukan susah bangun, kamu cuma terlalu konsisten mengecewakan alarm.",
+    "Bangun kesiangan lalu bilang 'ketiduran'. Seolah-olah tidur adalah kecelakaan.",
+    "Setiap malam bilang 'besok gue bangun pagi'. Besoknya bahkan matahari lebih dulu menyerah menunggumu.",
+    "Jam tidurmu gak berantakan lagi, itu sudah masuk proyek konstruksi.",
+    "Kamu punya jadwal tidur yang konsisten: selalu salah.",
+    
+    "Niat diet tiap Senin. Senin malam sudah makan seperti sedang balas dendam kepada kulkas.",
+    "Kamu gak gagal diet. Kamu cuma terlalu setia kepada makanan.",
+    "Kalori yang kamu hitung cuma kalori yang keburu kamu sesali setelah makan.",
+    "Gym membership ada, badan tetap sama. Yang berkembang cuma tagihan bulanan.",
+    "Olahraga paling rutin yang kamu lakukan adalah mengangkat HP dari kasur.",
+    
+    "PP profile tiga tahun gak ganti. Bukan aesthetic, cuma malas update.",
+    "Bio penuh quotes motivasi, kehidupan nyata penuh 'nanti aja'.",
+    "Profile-mu terlihat mysterious, padahal sebenarnya cuma gak punya perkembangan karakter.",
+    "Kamu bilang suka personal growth tapi satu-satunya yang tumbuh cuma jumlah screenshot di galeri.",
+    "Foto profile masih dari masa kamu merasa hidup bakal berubah setelah ganti style.",
+    
+    "Nonton tutorial produktivitas dua jam, lalu merasa sudah produktif karena menonton orang lain bekerja.",
+    "Kamu bukan procrastinator biasa. Kamu bisa menunda sesuatu sampai deadline-nya sendiri yang datang menjemput.",
+    "Tugas dikasih dua minggu, dikerjakan dua jam sebelum deadline, lalu menyalahkan Wi-Fi.",
+    "Kalau deadline adalah motivasi, kamu sudah seharusnya jadi manusia paling produktif di dunia.",
+    "Laptop dibuka untuk nugas, tapi browser kebuka 17 tab yang semuanya gak berhubungan dengan tugas.",
+    "Kamu punya kemampuan luar biasa untuk mengubah waktu kosong menjadi waktu terbuang.",
+    "To-do list-mu bukan daftar tugas, itu museum rencana yang tidak pernah terealisasi.",
+    "Setiap bikin jadwal produktif, kamu lupa satu hal penting: dirimu sendiri gak pernah mengikuti jadwal itu.",
+    "Kamu beli planner bukan untuk mengatur hidup, tapi untuk mencatat semua hal yang akhirnya gak kamu lakukan.",
+    
+    "Chat gebetan dipikirin seharian, tugas kuliah dilupain seminggu. Prioritasmu memang luar biasa buruk.",
+    "Kalau tugas kuliah bisa nge-chat 'kangen', mungkin baru kamu kerjakan.",
+    "Kamu hafal jadwal online orang lain tapi lupa jadwal deadline sendiri.",
+    "Kamu bisa mengingat detail percakapan tiga tahun lalu tapi lupa naruh charger lima menit yang lalu.",
+    "Kalau mengingat hal gak penting bisa jadi SKS, kamu sudah cum laude.",
+    
+    "Baterai HP 100% pas bangun, 5% sebelum Subuh. HP-mu lebih sering kerja daripada kamu.",
+    "Screen time-mu bukan screen time lagi, itu sudah hubungan jangka panjang.",
+    "HP-mu panas bukan karena performa, tapi karena dipaksa menemani kamu sepanjang hari.",
+    "Kamu bilang mau mengurangi screen time sambil mencari tutorial cara mengurangi screen time.",
+    "Battery health HP-mu turun lebih cepat daripada produktivitasmu.",
+    
+    "Bilang 'bentar lagi' dari kemarin. Kalau bentar itu manusia, dia sudah resign.",
+    "Kalimat '5 menit lagi' darimu sudah kehilangan arti.",
+    "Kamu bilang OTW padahal masih rebahan. GPS-mu bukan masalah, kejujuranmu yang bermasalah.",
+    "Kalau kamu bilang 'sebentar', orang harus bertanya: sebentar versi manusia atau versi kamu?",
+    "Kamu selalu tepat waktu... kalau definisi tepat waktunya adalah terlambat.",
+    
+    "Suka julid tapi baper kalau digituin balik. Mulutmu kuat, mentalmu versi trial.",
+    "Berani ngomong di belakang, tapi begitu dikonfrontasi langsung berubah jadi diplomat.",
+    "Kamu bisa roast orang selama lima menit, tapi satu kritik dari orang lain bikin kamu mikir seminggu.",
+    "Mental baja katanya. Kena satu sindiran langsung masuk mode 'gak apa-apa kok' padahal jelas apa-apa.",
+    "Kamu gak sensitif, kamu cuma punya ego yang gampang lecet.",
+    
+    "Streak Duolingo dijaga mati-matian, tapi streak produktif tiga hari aja sudah putus.",
+    "Bahasa asing dipelajari tiap hari, kemampuan mengatur hidup masih level pemula.",
+    "Duolingo bangga punya kamu. Orang rumah belum tentu.",
+    
+    "Kamu punya banyak rencana masa depan untuk seseorang yang masih bingung mau mulai dari mana.",
+    "Potensimu besar. Sayangnya potensinya masih menunggu kamu login.",
+    "Kamu bukan kurang mampu, kamu cuma terlalu nyaman menjadi 'hampir'.",
+    "Yang paling konsisten dalam hidupmu adalah inkonsistensi.",
+    "Kamu selalu merasa waktumu masih banyak sampai waktu itu habis.",
+    "Kamu punya standar tinggi untuk hasil, tapi effort-mu minta diskon.",
+    "Kamu ingin hidup berubah tapi rutinitasmu masih sama seperti tahun lalu.",
+    "Kamu berharap hidupmu punya character development, tapi tiap hari mengulang side quest yang sama.",
+    "Masalahmu bukan gak tahu harus ngapain. Kamu tahu, cuma lebih suka melakukan hal lain.",
+    "Kamu punya kemampuan untuk melihat kesempatan, mempertimbangkannya, lalu tidak melakukan apa-apa.",
+    "Kalau niat bisa menghasilkan hasil, kamu sudah sukses dari dulu.",
+    
+    "Kamu kalau punya kesempatan kedua malah dipakai buat mengulangi kesalahan pertama dengan lebih percaya diri.",
+    "Kamu gak belajar dari pengalaman. Kamu cuma mengoleksi pengalaman.",
+    "Kesalahan yang sama kamu ulangi dengan kualitas yang semakin profesional.",
+    "Kamu bukan red flag, kamu sudah satu paket traffic light.",
+    "Kalau hidupmu film, genre-nya comedy karena bahkan masalahmu kadang gak bisa dianggap serius.",
+    "Kamu bukan main character. Kamu NPC yang kebetulan punya akses internet.",
+    "Kalau hidup adalah game, kamu sudah punya 200 jam playtime tapi masih belum tahu objective-nya.",
+    "Achievement paling besar dalam hidupmu sejauh ini mungkin cuma 'survived another Monday'.",
+    
+    "Kamu kalau bilang 'gue udah berubah', perubahan yang terjadi cuma wallpaper HP.",
+    "Kamu suka bilang 'era baru', padahal cuma ganti profile picture.",
+    "Setiap awal bulan bilang mau jadi versi terbaik diri sendiri. Tanggal 3 sudah balik ke versi beta.",
+    "Kamu gak punya glow up, kamu punya update kecil yang bug-nya belum diperbaiki.",
+    "Self-improvement-mu seperti software bajakan: banyak fitur dijanjikan, banyak error saat dijalankan.",
+    
+    "Kamu kalau diberi waktu seminggu akan menunggu enam hari untuk mulai panik.",
+    "Panik adalah mesin produktivitas utama dalam hidupmu.",
+    "Kamu gak bekerja di bawah tekanan. Kamu menciptakan tekanan lalu pura-pura hebat karena bisa menyelesaikannya.",
+    "Deadline bukan sesuatu yang kamu hindari. Deadline adalah alarm yang akhirnya kamu dengarkan.",
+    
+    "Kamu bisa online 12 jam tapi kalau ditanya hari ini ngapain, jawabannya 'gak banyak sih'.",
+    "Satu hari penuh berlalu dan pencapaianmu cuma mengetahui drama terbaru orang yang bahkan gak kamu kenal.",
+    "Kamu punya energi luar biasa untuk hal-hal yang gak penting dan energi nol untuk hal yang menentukan masa depanmu.",
+    "Kalau buang waktu adalah investasi, kamu sudah jadi konglomerat.",
+    "Waktumu sebenarnya berharga, cuma kamu yang terus memberikannya gratis ke TikTok.",
+    
+    "Kamu punya 47 tab browser, 19 aplikasi terbuka, dan satu tugas yang belum selesai sejak kemarin.",
+    "Desktop-mu lebih berantakan daripada pikiranmu, dan itu sudah pencapaian tersendiri.",
+    "Folder Downloads-mu bukan folder, itu tempat barang bukti.",
+    "Nama file tugasmu 'final_fix_beneran_final_2_revisi_FIX.docx'. Bahkan file-nya sudah gak percaya sama kamu.",
+    
+    "Kamu suka bilang 'gue bisa sendiri'. Iya, bisa. Tapi biasanya salah sendiri juga.",
+    "Kamu terlalu percaya diri untuk seseorang yang sering harus Google hal yang sama dua kali.",
+    "Tutorial sudah jelas, kamu tetap berhasil menemukan cara paling ribet.",
+    "Kamu bukan unlucky. Kadang memang keputusanmu yang questionable.",
+    "Kalau keputusan buruk bisa dikoleksi, kamu sudah punya limited edition.",
+    
+    "Kamu punya standar tinggi dalam memilih pasangan, tapi standar rendah dalam memilih jam tidur.",
+    "Mau pasangan green flag tapi diri sendiri masih buffering.",
+    "Kamu mencari seseorang yang bisa memahami dirimu, padahal dirimu sendiri kadang gak ngerti kamu maunya apa.",
+    "Romantis banget kalau cerita soal cinta, sampai kenyataan hubunganmu seperti dokumenter bencana.",
+    
+    "Kamu bilang gak peduli, tapi masih kepikiran. Bahkan kepedulianmu punya lembur.",
+    "Kalau benar-benar gak peduli, kenapa masih ngecek?",
+    "Kamu bisa bilang 'whatever' sambil mikirin hal itu sampai jam 4 pagi.",
+    "Ego bilang 'udah lupain', otak bilang 'tapi coba cek sekali lagi'.",
+    
+    "Kamu gak butuh musuh. Keputusanmu sendiri sudah cukup menyulitkan hidupmu.",
+    "Orang lain gak perlu menjatuhkanmu. Kamu cukup kasih waktu dan biasanya kamu melakukannya sendiri.",
+    "Hidup sudah memberikanmu banyak kesempatan, tapi kamu selalu memilih opsi 'remind me later'.",
+    "Semesta sudah kasih hint berkali-kali, kamu tetap menganggapnya optional dialogue.",
+    "Kamu bukan korban keadaan setiap saat. Kadang kamu memang pelakunya.",
+    
+    "Kalau kebodohan adalah pengalaman, kamu sudah sangat berpengalaman.",
+    "Kamu punya confidence seorang expert dengan decision making seorang NPC.",
+    "Otakmu sebenarnya bagus, cuma penggunanya sering AFK.",
+    "Potensi otakmu 100%, utilization-nya kadang cuma 12%.",
+    "Kamu bukan gak pintar. Kamu cuma sering membuat pilihan yang membuat kecerdasanmu terlihat seperti rumor.",
+    
+    "Kalau hidupmu punya autosave, mungkin kamu sudah minta reload dari tiga tahun lalu.",
+    "Kamu butuh patch update, bukan motivasi.",
+    "Character development-mu lama banget karena kamu masih stuck di tutorial.",
+    "Plot hidupmu sebenarnya menarik, cuma protagonist-nya sering bikin keputusan bodoh.",
+    "Bahkan side character di hidupmu punya perkembangan lebih cepat daripada kamu.",
+    
+    "Kamu punya banyak alasan kenapa belum berhasil, tapi hampir gak pernah punya satu alasan kenapa harus mulai sekarang.",
+    "Kamu menunggu mood untuk mulai, padahal mood-mu sendiri gak pernah datang tepat waktu.",
+    "Kamu terlalu sibuk memikirkan apakah bisa gagal sampai lupa bahwa kamu bahkan belum mencoba.",
+    "Yang menghalangi kamu dari versi terbaik dirimu sering kali cuma versi dirimu yang sekarang.",
+    "Kamu bukan stuck karena gak punya jalan. Kamu stuck karena nyaman berdiri di tempat.",
+    
+    "Kalau kemalasan punya leaderboard, namamu sudah masuk top 10.",
+    "Kalau procrastination adalah olahraga, kamu sudah punya medali.",
+    "Kalau rebahan adalah pekerjaan, CV-mu akhirnya relevan.",
+    "Kalau scrolling adalah skill, kamu sudah senior.",
+    "Kalau 'nanti' bisa dibayar, kamu sudah kaya raya.",
+    
+    "Kamu punya satu kemampuan spesial: membuat masalah kecil terasa seperti season finale.",
+    "Satu masalah datang, kamu langsung bikin cinematic universe di kepala.",
+    "Kamu bisa overthink satu kalimat sampai menghasilkan lore yang bahkan penulisnya gak pernah maksudkan.",
+    "Kamu bukan drama queen, kamu seluruh production team-nya.",
+    
+    "Kamu kalau gagal bilang 'gapapa, pengalaman'. Gagal lagi bilang 'proses'. Gagal lagi bilang 'belum waktunya'. Kapan waktunya, bro?",
+    "Kamu selalu bilang 'everything happens for a reason'. Kadang alasannya ya karena kamu salah pencet.",
+    "Kamu percaya pada timing, padahal kadang masalahnya cuma kamu telat.",
+    "Kamu menunggu tanda dari semesta padahal semesta sudah teriak pakai megafon.",
+    
+    "Kamu adalah bukti bahwa seseorang bisa punya internet cepat tapi progress hidup tetap loading.",
+    "Wi-Fi rumahmu lebih stabil daripada arah hidupmu.",
+    "Internetmu 100 Mbps, tapi keputusanmu tetap lemot.",
+    "Download game 80 GB bisa sabar, download satu file tugas 20 MB langsung malas.",
+    
+    "Kamu bilang 'gue lagi healing'. Bro, kamu cuma tidur 14 jam dan menghindari tanggung jawab.",
+    "Istilah 'self-care' jangan dipakai buat membenarkan kemalasan.",
+    "Kamu bukan taking a break, kamu sudah check-out dari tanggung jawab.",
+    "Rest itu penting. Tapi kamu sudah istirahat sejak tanggung jawab terakhir datang.",
+    
+    "Kalau hidupmu punya customer service, mereka mungkin sudah bilang 'maaf, kami tidak bisa membantu kasus ini'.",
+    "Bahkan Google Search kadang menyerah memahami pertanyaanmu.",
+    "Kamu punya masalah yang unik. Bukan karena spesial, tapi karena cuma kamu yang kepikiran.",
+    
+    "Kamu gak perlu validasi orang lain, tapi tetap refresh chat tiap dua menit.",
+    "Notifikasi gak bunyi, kamu cek HP. Bunyi juga cuma promo marketplace.",
+    "Kamu buka HP tanpa tujuan, lalu 30 menit kemudian masih gak tahu kenapa tadi buka HP.",
+    
+    "Kamu bilang 'aku cuma penasaran'. Penasaran kok sampai scroll 4 tahun ke belakang?",
+    "Stalking-mu sudah bukan rasa ingin tahu, itu penelitian akademik.",
+    "Kalau stalking ada sertifikat, kamu sudah punya gelar.",
+    
+    "Kamu bisa menghabiskan satu jam memilih lagu, lalu skip semuanya setelah 20 detik.",
+    "Playlist-mu lebih terorganisir daripada hidupmu.",
+    "Kamu punya playlist untuk setiap mood, tapi gak punya solusi untuk satu pun mood tersebut.",
+    "Denger lagu sedih bukan healing kalau setelahnya kamu malah tambah overthinking.",
+    
+    "Kamu kalau bilang 'last game' itu bukan pernyataan, itu franchise.",
+    "Satu game lagi katanya. Tiga jam kemudian matahari hampir terbit.",
+    "Kamu main game buat refreshing, lalu kalah dan hidupmu malah tambah stres.",
+    "Rank turun satu bintang, mental turun satu lantai.",
+    
+    "Kamu bisa marah karena teammate random, tapi lupa bahwa keputusanmu sendiri juga sering criminal.",
+    "Kamu menyalahkan ping, teammate, device, matchmaking, dan server. Musuh terakhir: skill issue.",
+    "Replay gameplay-mu bukan untuk belajar, tapi untuk mencari bukti bahwa semua orang salah kecuali kamu.",
+    
+    "Kamu kalau punya deadline besok, hari ini masih sempat redesign wallpaper desktop.",
+    "Tugas belum selesai tapi font sudah dipilih 40 menit. Prioritasmu benar-benar karya seni.",
+    "Presentation belum jadi tapi transisi slide sudah dipikirkan. CEO of avoiding the actual problem.",
+    
+    "Kamu gak malas setiap saat. Kadang kamu cuma sangat rajin menghindari hal yang penting.",
+    "Kamu punya passion, ambition, vision, dan 0 execution.",
+    "Ide-idemu bagus. Sayangnya ide juga butuh dikerjakan, bukan cuma dibicarakan.",
+    "Kamu punya 100 alasan untuk mulai besok dan 0 alasan untuk mulai hari ini.",
+    "Versi terbaik dirimu mungkin sudah menyerah menunggu kamu.",
+]
+
+
+def get_roast(target_id: int) -> str:
+    """Random tapi dibikin agak konsisten per hari biar gak spam re-roll."""
+    today = datetime.date.today().isoformat()
+    digest = hashlib.md5(f"{target_id}::roast::{today}".encode()).hexdigest()
+    return ROASTING_LIST[int(digest, 16) % len(ROASTING_LIST)]
+
+
+# ====== NIKAH (surat nikah absurd) ======
+MAHAR_LIST = [
+    "seblak level 10", "kuota internet 1GB", "dompet kosong tapi tulus",
+    "receh 5000 perak", "voucher gojek expired", "tiket war konser yang gagal checkout",
+    "pisang goreng sebungkus", "chat 'met pagi' tiap hari seumur hidup",
+    "baterai power bank 20%", "kaos oblong bekas study tour",
+]
+SAKSI_LIST = [
+    "Tuhan dan warga kompleks", "seluruh member grup WA keluarga",
+    "satpam kosan", "kucing tetangga", "admin warnet sebelah",
+    "seluruh jamaah masjid", "grup Discord tercinta",
+]
+
+
+def build_nikah_poster(avatar1_bytes: bytes, avatar2_bytes: bytes, name1: str, name2: str) -> io.BytesIO:
+    W, H = 900, 700
+    bg_color = (250, 245, 235)
+    border_color = (120, 90, 40)
+
+    bg = Image.new("RGB", (W, H), bg_color)
+    draw = ImageDraw.Draw(bg)
+    draw.rectangle((15, 15, W - 15, H - 15), outline=border_color, width=5)
+    draw.rectangle((25, 25, W - 25, H - 25), outline=border_color, width=1)
+
+    title_font = _load_font(52, italic=False)
+    title_text = "SURAT NIKAH"
+    title_w = draw.textlength(title_text, font=title_font)
+    draw.text(((W - title_w) // 2, 45), title_text, font=title_font, fill=border_color)
+
+    avatar_size = 180
+    circle1 = _make_circle_avatar(avatar1_bytes, avatar_size)
+    circle2 = _make_circle_avatar(avatar2_bytes, avatar_size)
+    avatar_y = 140
+    bg.paste(circle1, (110, avatar_y), circle1)
+    bg.paste(circle2, (W - avatar_size - 110, avatar_y), circle2)
+
+    heart_color = (200, 60, 70)
+    _draw_heart(draw, W // 2, avatar_y + avatar_size // 2 - 10, 60, heart_color)
+
+    name_font = _load_font(32, italic=True)
+    n1_w = draw.textlength(name1, font=name_font)
+    n2_w = draw.textlength(name2, font=name_font)
+    draw.text((110 + avatar_size // 2 - n1_w // 2, avatar_y + avatar_size + 15), name1, font=name_font, fill=border_color)
+    draw.text((W - 110 - avatar_size // 2 - n2_w // 2, avatar_y + avatar_size + 15), name2, font=name_font, fill=border_color)
+
+    detail_font = _load_font(24, italic=False)
+    today_str = datetime.date.today().strftime("%d %B %Y")
+    mahar = random.choice(MAHAR_LIST)
+    saksi = random.choice(SAKSI_LIST)
+
+    lines = [
+        f"Tanggal: {today_str}",
+        f"Mahar: {mahar}",
+        f"Saksi: {saksi}",
+    ]
+    y = avatar_y + avatar_size + 90
+    for line in lines:
+        w = draw.textlength(line, font=detail_font)
+        draw.text(((W - w) // 2, y), line, font=detail_font, fill=(70, 55, 30))
+        y += 40
+
+    stamp_font = _load_font(48, italic=False)
+    stamp_text = "SAH!"
+    stamp_w = draw.textlength(stamp_text, font=stamp_font)
+    draw.text(((W - stamp_w) // 2, y + 20), stamp_text, font=stamp_font, fill=(180, 30, 30))
+
+    buf = io.BytesIO()
+    bg.save(buf, format="PNG")
+    buf.seek(0)
+    return buf
+
+
+# ====== FBI ======
+def build_fbi_image(avatar_bytes: bytes) -> io.BytesIO:
+    size = 600
+    avatar = Image.open(io.BytesIO(avatar_bytes)).convert("RGB")
+    avatar = ImageOps.fit(avatar, (size, size), method=Image.LANCZOS)
+
+    overlay = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+
+    # garis warning merah-putih ala police tape di atas & bawah
+    tape_h = 50
+    for y0, y1 in [(0, tape_h), (size - tape_h, size)]:
+        for x in range(0, size, 40):
+            draw.polygon([(x, y0), (x + 20, y0), (x + 40, y1), (x + 20, y1)], fill=(200, 30, 30, 220))
+
+    bg = avatar.convert("RGBA")
+    bg = Image.alpha_composite(bg, overlay)
+
+    draw2 = ImageDraw.Draw(bg)
+    stamp_font = _load_font(64, italic=False)
+    stamp_text = "FBI OPEN UP!"
+    # bikin efek stroke/outline biar kebaca di background apapun
+    stamp_w = draw2.textlength(stamp_text, font=stamp_font)
+    x = (size - stamp_w) // 2
+    y = size // 2 - 40
+    for dx in (-3, 3):
+        for dy in (-3, 3):
+            draw2.text((x + dx, y + dy), stamp_text, font=stamp_font, fill="black")
+    draw2.text((x, y), stamp_text, font=stamp_font, fill=(230, 30, 30))
+
+    buf = io.BytesIO()
+    bg.convert("RGB").save(buf, format="PNG")
+    buf.seek(0)
+    return buf
+
+
+# ====== FANFIC ======
+FANFIC_TEMPLATES = [
+    "Terjebak di Lift Bersama {b}: Kisah Cinta {a} yang Tak Terduga",
+    "CEO Toxic {b} dan Sekretaris Polos {a}",
+    "Dijodohkan Paksa: {a} Harus Menikahi {b} demi Warisan Keluarga",
+    "Mantan Jadi Atasan: {a} Kembali Bertemu {b} Setelah 10 Tahun",
+    "{a} dan {b}: Cinta Bersemi di Warung Kopi Ujung Gang",
+    "Rahasia {b} yang Membuat {a} Jatuh Cinta Diam-Diam",
+    "Suami Kontrak: {a} Terpaksa Menikah dengan {b} Selama Setahun",
+    "Bad Boy {b} Ternyata Menyukai {a} Sejak SMA",
+    "{a} Salah Kirim Chat ke {b}, Berujung Cinta Lokasi",
+    "Reinkarnasi: {a} dan {b} Bertemu Lagi di Kehidupan Kedua",
+]
+FANFIC_TAGS = ["[ANGST]", "[FLUFF]", "[COMEDY]", "[DRAMA]", "[SLOW BURN]", "[HAPPY ENDING]", "[PLOT TWIST]"]
+
+
+def generate_fanfic_title(name_a: str, name_b: str) -> str:
+    template = random.choice(FANFIC_TEMPLATES)
+    tag = random.choice(FANFIC_TAGS)
+    return f"{tag} {template.format(a=name_a, b=name_b)}"
+
+
+# ====== FAKTA NGACO ======
+FAKTA_TEMPLATES = [
+    "{name} ternyata pernah menang lomba tidur tingkat RT.",
+    "{name} punya kemampuan tersembunyi: bisa ngilang pas giliran bayar.",
+    "Menurut penelitian gak jelas, {name} adalah keturunan ke-7 dari raja rebahan.",
+    "{name} pernah dijuluki 'manusia kuota' karena boros paket data.",
+    "Ilmuwan masih meneliti kenapa {name} online 24/7 tapi gak pernah bales chat.",
+    "{name} tercatat sebagai orang paling sering bilang 'bentar' tapi gak pernah bentar.",
+    "Konon katanya {name} bisa hidup cuma modal mie instan sebulan penuh.",
+    "{name} punya rekor dunia gak resmi: rebahan terlama tanpa alasan jelas.",
+    "Menurut mitos setempat, {name} adalah reinkarnasi dari alarm yang gak pernah digubris.",
+    "{name} dipercaya bisa memprediksi cuaca lewat mood WhatsApp Story-nya.",
+]
+
+
+def generate_fakta(name: str) -> str:
+    template = random.choice(FAKTA_TEMPLATES)
+    return template.format(name=name)
+
+
 # ====== LAST.FM SOTD (Song of the Day) ======
 LASTFM_API_KEY = os.getenv("LASTFM_API_KEY")
 LASTFM_CHART_URL = "https://ws.audioscrobbler.com/2.0/"
 
 
-async def fetch_top_tracks(limit: int = 50):
-    """Ambil chart top tracks global mingguan dari Last.fm (gratis, gak butuh Premium/OAuth)."""
+async def fetch_top_tracks(limit: int = 200):
+    """Ambil chart top tracks global dari Last.fm, lalu dedup per artist biar gak didominasi
+    1 fandom doang (K-pop stan kayak ARMY BTS terkenal suka mass-scrobble buat naikin chart)."""
     params = {
         "method": "chart.gettoptracks",
         "api_key": LASTFM_API_KEY,
@@ -580,7 +972,14 @@ async def fetch_top_tracks(limit: int = 50):
 
     raw_tracks = data.get("tracks", {}).get("track", [])
     tracks = []
+    seen_artists = set()
     for t in raw_tracks:
+        artist_name = t.get("artist", {}).get("name", "Unknown")
+        # skip kalau artist ini udah ada di list, biar gak 1 fandom nyapu banyak slot
+        if artist_name.lower() in seen_artists:
+            continue
+        seen_artists.add(artist_name.lower())
+
         images = t.get("image", [])
         cover = None
         for img in reversed(images):  # ambil resolusi paling gede yang ada
@@ -589,7 +988,7 @@ async def fetch_top_tracks(limit: int = 50):
                 break
         tracks.append({
             "name": t.get("name", "Unknown"),
-            "artist": t.get("artist", {}).get("name", "Unknown"),
+            "artist": artist_name,
             "url": t.get("url", ""),
             "cover": cover,
         })
@@ -911,49 +1310,6 @@ async def trapstatus(ctx):
 
 
 @bot.command()
-async def camp(ctx, *, channel_name: str = None):
-    """Bot join & nongkrong terus di voice channel kamu (atau channel yang disebut namanya)."""
-    target_vc = None
-
-    if channel_name:
-        target_vc = discord.utils.find(
-            lambda c: isinstance(c, discord.VoiceChannel) and c.name.lower() == channel_name.lower(),
-            ctx.guild.channels,
-        )
-        if not target_vc:
-            await ctx.send(f"❌ Voice channel bernama `{channel_name}` gak ketemu.")
-            return
-    elif ctx.author.voice and ctx.author.voice.channel:
-        target_vc = ctx.author.voice.channel
-    else:
-        await ctx.send("❌ Kamu harus join voice channel dulu, atau sebutin nama channel-nya: `!camp nama-channel`")
-        return
-
-    voice_client = ctx.guild.voice_client
-    try:
-        if voice_client and voice_client.is_connected():
-            await voice_client.move_to(target_vc)
-        else:
-            await target_vc.connect()
-    except Exception as e:
-        await ctx.send(f"❌ Gagal join voice channel: `{e}`")
-        return
-
-    await ctx.send(f"✅ Nongkrong di **{target_vc.name}**.")
-
-
-@bot.command()
-async def uncamp(ctx):
-    """Bot keluar dari voice channel."""
-    voice_client = ctx.guild.voice_client
-    if voice_client and voice_client.is_connected():
-        await voice_client.disconnect()
-        await ctx.send("👋 Keluar dari voice channel.")
-    else:
-        await ctx.send("Bot lagi gak di voice channel manapun.")
-
-
-@bot.command()
 @commands.has_permissions(manage_guild=True)
 async def mediahelper(ctx, mode: str = None):
     """Aktifin/matiin auto-embed fixer untuk TikTok/Instagram/Facebook. Contoh: !mediahelper on"""
@@ -1159,6 +1515,81 @@ async def sotdnow(ctx):
         return
 
     await ctx.send(embed=build_sotd_embed(track))
+
+
+@bot.command()
+async def roasting(ctx, user: discord.Member = None):
+    """Roasting receh (bukan nyakitin beneran). Contoh: !roasting @user"""
+    target = user or ctx.author
+    roast = get_roast(target.id)
+    await ctx.send(f"🔥 **Roasting {target.display_name}:**\n{roast}")
+
+
+@bot.command()
+async def nikah(ctx, user1: discord.Member, user2: discord.Member = None):
+    """Bikin surat nikah absurd. Contoh: !nikah @pasangan (otomatis nikahin kamu), atau !nikah @a @b"""
+    if user2 is None:
+        user2 = user1
+        user1 = ctx.author
+
+    if user1.id == user2.id:
+        await ctx.send("❌ Gak bisa nikah sama diri sendiri, twin.")
+        return
+
+    async with ctx.typing():
+        try:
+            avatar1 = await fetch_avatar_bytes(user1)
+            avatar2 = await fetch_avatar_bytes(user2)
+            name1 = normalize_font_safe(user1.display_name)
+            name2 = normalize_font_safe(user2.display_name)
+            image_buf = await asyncio.to_thread(build_nikah_poster, avatar1, avatar2, name1, name2)
+        except Exception as e:
+            await ctx.send(f"❌ Gagal bikin surat nikah: `{e}`")
+            return
+
+    await ctx.send(
+        content=f"💍 **{user1.display_name}** & **{user2.display_name}** resmi menikah!",
+        file=discord.File(image_buf, filename="nikah.png"),
+    )
+
+
+@bot.command(name="fbi")
+async def fbi_command(ctx, user: discord.Member = None):
+    """FBI OPEN UP! Contoh: !fbi @user"""
+    target = user or ctx.author
+    async with ctx.typing():
+        try:
+            avatar_bytes = await fetch_avatar_bytes(target)
+            image_buf = await asyncio.to_thread(build_fbi_image, avatar_bytes)
+        except Exception as e:
+            await ctx.send(f"❌ Gagal: `{e}`")
+            return
+    await ctx.send(
+        content=f"🚨 **{target.display_name}**, KAMU KETAUAN! 🚨",
+        file=discord.File(image_buf, filename="fbi.png"),
+    )
+
+
+@bot.command()
+async def fanfic(ctx, user1: discord.Member, user2: discord.Member = None):
+    """Generate judul fanfic absurd. Contoh: !fanfic @user (kamu + dia), atau !fanfic @a @b"""
+    if user2 is None:
+        user2 = user1
+        user1 = ctx.author
+
+    name1 = normalize_font_safe(user1.display_name)
+    name2 = normalize_font_safe(user2.display_name)
+    title = generate_fanfic_title(name1, name2)
+    await ctx.send(f"📖 **Judul Fanfic Baru:**\n{title}")
+
+
+@bot.command()
+async def fakta(ctx, user: discord.Member = None):
+    """Fakta ngaco receh tentang seseorang. Contoh: !fakta @user"""
+    target = user or ctx.author
+    name = normalize_font_safe(target.display_name)
+    fact = generate_fakta(name)
+    await ctx.send(f"📌 **Fakta unik:**\n{fact}")
 
 
 @bot.command()
