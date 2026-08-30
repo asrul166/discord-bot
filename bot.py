@@ -473,15 +473,24 @@ async def on_message(message: discord.Message):
             async with message.channel.typing():
                 for url in urls:
                     filepath = None
+                    size_limit_msg = (
+                        f"⚠️ Video dari **{message.author.display_name}** kegedean buat di-upload "
+                        f"(limit server ini {max_mb}MB). Boost server bisa naikin limit ini. "
+                        f"Link asli: {url}"
+                    )
                     try:
                         filepath = await asyncio.to_thread(download_video, url, max_bytes)
-                        if os.path.getsize(filepath) > max_bytes:
-                            await message.channel.send(
-                                f"⚠️ Video dari **{message.author.display_name}** kegedean buat di-upload "
-                                f"(limit server ini {max_mb}MB). Boost server bisa naikin limit ini. "
-                                f"Link asli: {url}"
-                            )
+
+                        # yt-dlp diem-diem skip download (gak nge-throw) kalau ukurannya kelebihan max_filesize,
+                        # jadi file gak kebuat sama sekali -> ini tandanya kegedean, bukan video private/kehapus
+                        if not filepath or not os.path.exists(filepath) or os.path.getsize(filepath) == 0:
+                            await message.channel.send(size_limit_msg)
                             continue
+
+                        if os.path.getsize(filepath) > max_bytes:
+                            await message.channel.send(size_limit_msg)
+                            continue
+
                         await message.channel.send(
                             f"🎬 Video dari **{message.author.display_name}**:",
                             file=discord.File(filepath),
@@ -491,10 +500,16 @@ async def on_message(message: discord.Message):
                         except discord.HTTPException:
                             pass
                     except Exception as e:
-                        print(f"[media_helper] Gagal download {url}: {e}")
-                        await message.channel.send(
-                            f"❌ Gagal proses link dari **{message.author.display_name}**, mungkin video private/kehapus."
-                        )
+                        # yt-dlp kadang tetep nge-throw exception yang nyebut filesize/size limit,
+                        # cek dulu sebelum nganggep ini error video private/kehapus
+                        error_text = str(e).lower()
+                        if "max-filesize" in error_text or "filesize" in error_text:
+                            await message.channel.send(size_limit_msg)
+                        else:
+                            print(f"[media_helper] Gagal download {url}: {e}")
+                            await message.channel.send(
+                                f"❌ Gagal proses link dari **{message.author.display_name}**, mungkin video private/kehapus."
+                            )
                     finally:
                         if filepath and os.path.exists(filepath):
                             os.remove(filepath)
