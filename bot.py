@@ -1,5 +1,5 @@
 import discord
-from discord.ext import commands
+from discord.ext import commands, tasks
 import os
 import json
 import re
@@ -10,6 +10,7 @@ import unicodedata
 import hashlib
 import random
 import datetime
+import time
 import yt_dlp
 import aiohttp
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps
@@ -557,6 +558,97 @@ def build_wanted_poster(avatar_bytes: bytes, name: str) -> io.BytesIO:
     return buf
 
 
+# ====== LAST.FM SOTD (Song of the Day) ======
+LASTFM_API_KEY = os.getenv("LASTFM_API_KEY")
+LASTFM_CHART_URL = "https://ws.audioscrobbler.com/2.0/"
+
+
+async def fetch_top_tracks(limit: int = 50):
+    """Ambil chart top tracks global mingguan dari Last.fm (gratis, gak butuh Premium/OAuth)."""
+    params = {
+        "method": "chart.gettoptracks",
+        "api_key": LASTFM_API_KEY,
+        "format": "json",
+        "limit": limit,
+    }
+    async with aiohttp.ClientSession() as session:
+        async with session.get(LASTFM_CHART_URL, params=params) as resp:
+            data = await resp.json()
+
+    if "error" in data:
+        raise RuntimeError(f"Last.fm API error: {data.get('message', data)}")
+
+    raw_tracks = data.get("tracks", {}).get("track", [])
+    tracks = []
+    for t in raw_tracks:
+        images = t.get("image", [])
+        cover = None
+        for img in reversed(images):  # ambil resolusi paling gede yang ada
+            if img.get("#text"):
+                cover = img["#text"]
+                break
+        tracks.append({
+            "name": t.get("name", "Unknown"),
+            "artist": t.get("artist", {}).get("name", "Unknown"),
+            "url": t.get("url", ""),
+            "cover": cover,
+        })
+    return tracks
+
+
+def pick_daily_track(tracks: list, guild_id: int):
+    if not tracks:
+        return None
+    today = datetime.date.today().isoformat()
+    digest = hashlib.md5(f"{guild_id}::{today}".encode()).hexdigest()
+    return tracks[int(digest, 16) % len(tracks)]
+
+
+def build_sotd_embed(track: dict) -> discord.Embed:
+    embed = discord.Embed(
+        title="🎵 Song of the Day",
+        description=f"**{track['name']}**\n{track['artist']}\n\n[Lihat di Last.fm]({track['url']})",
+        color=discord.Color.green(),
+    )
+    if track.get("cover"):
+        embed.set_thumbnail(url=track["cover"])
+    return embed
+
+
+@tasks.loop(seconds=60)
+async def sotd_task():
+    now_wib = datetime.datetime.utcnow() + datetime.timedelta(hours=7)
+    current_hm = now_wib.strftime("%H:%M")
+    today_str = now_wib.date().isoformat()
+
+    for guild_id_str, cfg in list(state.items()):
+        channel_id = cfg.get("sotd_channel_id")
+        sotd_time = cfg.get("sotd_time")
+        last_posted = cfg.get("sotd_last_posted_date")
+
+        if not channel_id or not sotd_time:
+            continue
+        if sotd_time != current_hm or last_posted == today_str:
+            continue
+
+        channel = bot.get_channel(channel_id)
+        if channel:
+            try:
+                tracks = await fetch_top_tracks()
+                track = pick_daily_track(tracks, int(guild_id_str))
+                if track:
+                    await channel.send(embed=build_sotd_embed(track))
+            except Exception as e:
+                print(f"[sotd] Gagal post di guild {guild_id_str}: {e}")
+
+        set_guild_config(int(guild_id_str), sotd_last_posted_date=today_str)
+
+
+@sotd_task.before_loop
+async def before_sotd_task():
+    await bot.wait_until_ready()
+
+
 # ====== INTENTS ======
 intents = discord.Intents.default()
 intents.message_content = True
@@ -596,6 +688,9 @@ def set_guild_config(guild_id: int, **kwargs):
             "media_helper": True,  # default ON, gak perlu di-enable manual lagi
             "anti_phishing": False,  # default OFF, harus di-enable manual per server
             "ship_salt": "",  # diganti tiap !resetship dipanggil, biar hasil ship berubah semua
+            "sotd_channel_id": None,
+            "sotd_time": None,  # format "HH:MM" (WIB)
+            "sotd_last_posted_date": None,
         }
     state[key].update(kwargs)
     save_state(state)
@@ -649,6 +744,9 @@ async def on_ready():
             channel = bot.get_channel(cfg["trap_channel_id"])
             if channel:
                 await ensure_pinned_warning(channel, guild.id)
+
+    if not sotd_task.is_running():
+        sotd_task.start()
 
 
 @bot.event
@@ -1029,6 +1127,38 @@ async def wanted(ctx, user: discord.Member = None):
             await ctx.send(f"❌ Gagal bikin poster: `{e}`")
             return
     await ctx.send(file=discord.File(image_buf, filename="wanted.png"))
+
+
+@bot.command()
+@commands.has_permissions(manage_guild=True)
+async def setsotd(ctx, channel: discord.TextChannel, waktu: str):
+    """Set channel & jam (WIB, format HH:MM) buat auto-post Song of the Day. Contoh: !setsotd #sotd 09:00"""
+    try:
+        datetime.datetime.strptime(waktu, "%H:%M")
+    except ValueError:
+        await ctx.send("❌ Format jam salah. Pakai format HH:MM, contoh: `!setsotd #sotd 09:00`")
+        return
+
+    set_guild_config(ctx.guild.id, sotd_channel_id=channel.id, sotd_time=waktu, sotd_last_posted_date=None)
+    await ctx.send(f"✅ Song of the Day bakal diposting tiap hari jam **{waktu} WIB** di {channel.mention}.")
+
+
+@bot.command()
+async def sotdnow(ctx):
+    """Post Song of the Day sekarang juga (buat testing)."""
+    async with ctx.typing():
+        try:
+            tracks = await fetch_top_tracks()
+            track = pick_daily_track(tracks, ctx.guild.id)
+        except Exception as e:
+            await ctx.send(f"❌ Gagal ambil data dari Spotify: `{e}`")
+            return
+
+    if not track:
+        await ctx.send("❌ Gak nemu lagu, coba lagi nanti.")
+        return
+
+    await ctx.send(embed=build_sotd_embed(track))
 
 
 @bot.command()
