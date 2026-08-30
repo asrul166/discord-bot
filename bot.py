@@ -7,6 +7,7 @@ import uuid
 import asyncio
 import io
 import unicodedata
+import hashlib
 import yt_dlp
 import aiohttp
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps
@@ -296,6 +297,97 @@ async def fetch_avatar_bytes(user: discord.abc.User) -> bytes:
     async with aiohttp.ClientSession() as session:
         async with session.get(avatar_url) as resp:
             return await resp.read()
+
+
+# ====== SHIP ======
+SHIP_CAPTIONS = [
+    (20, "Yah, mending temenan aja deh 💀"),
+    (40, "Hmm, agak maksa sih tapi boleh dicoba"),
+    (60, "Lumayan nih, ada potensi!"),
+    (80, "Cocok banget, tinggal nembak aja!"),
+    (101, "MATCH SEMPURNA! Nikahin aja sekalian 💍"),
+]
+
+
+def compute_ship_percentage(id1: int, id2: int) -> int:
+    """Persentase konsisten buat pasangan yang sama, biar gak random tiap dipanggil ulang."""
+    combined = "-".join(sorted([str(id1), str(id2)]))
+    digest = hashlib.md5(combined.encode()).hexdigest()
+    return int(digest, 16) % 101
+
+
+def get_ship_caption(pct: int) -> str:
+    for threshold, caption in SHIP_CAPTIONS:
+        if pct <= threshold:
+            return caption
+    return SHIP_CAPTIONS[-1][1]
+
+
+def _make_circle_avatar(avatar_bytes: bytes, size: int) -> Image.Image:
+    avatar = Image.open(io.BytesIO(avatar_bytes)).convert("RGB")
+    avatar = ImageOps.fit(avatar, (size, size), method=Image.LANCZOS)
+    mask = Image.new("L", (size, size), 0)
+    mask_draw = ImageDraw.Draw(mask)
+    mask_draw.ellipse((0, 0, size, size), fill=255)
+    result = Image.new("RGBA", (size, size))
+    result.paste(avatar, (0, 0), mask=mask)
+    return result
+
+
+def _draw_heart(draw: ImageDraw.ImageDraw, center_x: int, center_y: int, size: int, color):
+    r = size // 4
+    draw.ellipse((center_x - r * 2, center_y - r, center_x, center_y + r), fill=color)
+    draw.ellipse((center_x, center_y - r, center_x + r * 2, center_y + r), fill=color)
+    draw.polygon(
+        [
+            (center_x - r * 2, center_y),
+            (center_x + r * 2, center_y),
+            (center_x, center_y + r * 3),
+        ],
+        fill=color,
+    )
+
+
+def build_ship_image(avatar1_bytes: bytes, avatar2_bytes: bytes, pct: int) -> io.BytesIO:
+    W, H = 900, 420
+    bg = Image.new("RGB", (W, H), (18, 18, 24))
+    draw = ImageDraw.Draw(bg)
+
+    avatar_size = 220
+    circle1 = _make_circle_avatar(avatar1_bytes, avatar_size)
+    circle2 = _make_circle_avatar(avatar2_bytes, avatar_size)
+    avatar_y = 60
+    bg.paste(circle1, (60, avatar_y), circle1)
+    bg.paste(circle2, (W - avatar_size - 60, avatar_y), circle2)
+
+    # heart di tengah, warnanya makin merah tua kalau persentase makin tinggi
+    heart_color = (255, max(40, 180 - pct), max(60, 180 - pct))
+    _draw_heart(draw, W // 2, avatar_y + avatar_size // 2 - 10, 70, heart_color)
+
+    pct_font = _load_font(40, italic=False)
+    pct_text = f"{pct}%"
+    pct_w = draw.textlength(pct_text, font=pct_font)
+    draw.text((W // 2 - pct_w // 2, avatar_y + avatar_size // 2 - 18), pct_text, font=pct_font, fill="white")
+
+    # progress bar
+    bar_x0, bar_x1 = 80, W - 80
+    bar_y = avatar_y + avatar_size + 50
+    bar_h = 26
+    draw.rounded_rectangle((bar_x0, bar_y, bar_x1, bar_y + bar_h), radius=bar_h // 2, fill=(40, 40, 48))
+    fill_width = int((bar_x1 - bar_x0) * (pct / 100))
+    if fill_width > 0:
+        draw.rounded_rectangle((bar_x0, bar_y, bar_x0 + fill_width, bar_y + bar_h), radius=bar_h // 2, fill=heart_color)
+
+    # caption
+    caption = get_ship_caption(pct)
+    caption_font = _load_font(28, italic=True)
+    caption_w = draw.textlength(caption, font=caption_font)
+    draw.text((W // 2 - caption_w // 2, bar_y + bar_h + 30), caption, font=caption_font, fill=(210, 210, 216))
+
+    buf = io.BytesIO()
+    bg.save(buf, format="PNG")
+    buf.seek(0)
+    return buf
 
 
 # ====== INTENTS ======
@@ -675,6 +767,33 @@ async def quote(ctx, *, text: str = None):
             return
 
     await ctx.send(file=discord.File(image_buf, filename="quote.png"))
+
+
+@bot.command()
+async def ship(ctx, user1: discord.Member, user2: discord.Member = None):
+    """Bikin ship 2 orang. Contoh: !ship @user2 (otomatis ship kamu sama dia), atau !ship @user1 @user2"""
+    if user2 is None:
+        user2 = user1
+        user1 = ctx.author
+
+    if user1.id == user2.id:
+        await ctx.send("❌ Gak bisa ship orang sama diri sendiri sendirian gitu, twin.")
+        return
+
+    async with ctx.typing():
+        try:
+            avatar1 = await fetch_avatar_bytes(user1)
+            avatar2 = await fetch_avatar_bytes(user2)
+            pct = compute_ship_percentage(user1.id, user2.id)
+            image_buf = await asyncio.to_thread(build_ship_image, avatar1, avatar2, pct)
+        except Exception as e:
+            await ctx.send(f"❌ Gagal bikin ship: `{e}`")
+            return
+
+    await ctx.send(
+        content=f"**{user1.display_name}** 💞 **{user2.display_name}**",
+        file=discord.File(image_buf, filename="ship.png"),
+    )
 
 
 @bot.command()
