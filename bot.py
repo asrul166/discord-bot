@@ -446,6 +446,51 @@ def get_daily_fortune(user_id: int) -> str:
     return NASIB_LIST[index]
 
 
+# ====== JODOH (random dari member server, ganti tiap hari) ======
+def pick_daily_jodoh(user_id: int, guild_id: int, candidate_ids: list):
+    """Pilih 1 kandidat, konsisten per hari per user per server."""
+    if not candidate_ids:
+        return None
+    today = datetime.date.today().isoformat()
+    combined = f"{user_id}::{guild_id}::{today}"
+    digest = hashlib.md5(combined.encode()).hexdigest()
+    index = int(digest, 16) % len(candidate_ids)
+    return candidate_ids[index]
+
+
+JODOH_COMMENTS = [
+    "Cieee kalian cocok banget hari ini!",
+    "Hmm lumayan nih, coba deket-deketin.",
+    "Random doang sih, jangan baper.",
+    "Semesta udah ngatur, tinggal eksekusi.",
+    "Modal nekat aja dulu, gaskeun.",
+]
+
+
+# ====== IQ / KENTANG ======
+IQ_TIERS = [
+    (40, "Butuh healing serius ini {emoji}"),
+    (70, "Standar kentang goreng {emoji}"),
+    (100, "Normal-normal aja {emoji}"),
+    (130, "Wih pinter juga ternyata {emoji}"),
+    (160, "GENIUS LEVEL, jangan disia-siain {emoji}"),
+    (200, "EINSTEIN KEDUA MUNCUL {emoji}"),
+]
+IQ_EMOJIS = ["🥔", "😐", "🙂", "🤓", "🧠", "👑"]
+
+
+def compute_iq_score(user_id: int) -> int:
+    digest = hashlib.md5(f"{user_id}::iq".encode()).hexdigest()
+    return int(digest, 16) % 201  # 0-200
+
+
+def get_iq_comment(score: int) -> str:
+    for i, (threshold, template) in enumerate(IQ_TIERS):
+        if score <= threshold:
+            return template.format(emoji=IQ_EMOJIS[i])
+    return IQ_TIERS[-1][1].format(emoji=IQ_EMOJIS[-1])
+
+
 # ====== WANTED POSTER ======
 def build_wanted_poster(avatar_bytes: bytes, name: str) -> io.BytesIO:
     W, H = 700, 900
@@ -944,6 +989,31 @@ async def nasib(ctx):
     """Ramalan ngaco harian, ganti tiap hari."""
     fortune = get_daily_fortune(ctx.author.id)
     await ctx.send(f"🔮 **Nasib {ctx.author.display_name} hari ini:**\n{fortune}")
+
+
+@bot.command()
+async def jodoh(ctx):
+    """Cari jodoh random dari member server, ganti tiap hari."""
+    candidates = [
+        m.id for m in ctx.guild.members
+        if not m.bot and m.id != ctx.author.id
+    ]
+    match_id = pick_daily_jodoh(ctx.author.id, ctx.guild.id, candidates)
+    if match_id is None:
+        await ctx.send("❌ Gak ada kandidat jodoh di server ini, sepi banget woy.")
+        return
+    match_member = ctx.guild.get_member(match_id)
+    comment = JODOH_COMMENTS[compute_ship_percentage(ctx.author.id, match_id) % len(JODOH_COMMENTS)]
+    await ctx.send(f"💘 Jodoh **{ctx.author.display_name}** hari ini adalah **{match_member.display_name}**!\n{comment}")
+
+
+@bot.command(aliases=["kentang"])
+async def iq(ctx, user: discord.Member = None):
+    """Skor IQ ngaco (konsisten per orang). Contoh: !iq @user atau !kentang @user"""
+    target = user or ctx.author
+    score = compute_iq_score(target.id)
+    comment = get_iq_comment(score)
+    await ctx.send(f"🧠 IQ **{target.display_name}**: **{score}**\n{comment}")
 
 
 @bot.command()
