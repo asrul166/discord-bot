@@ -17,7 +17,9 @@ TOKEN = os.getenv("DISCORD_BOT_TOKEN")  # taruh token di environment variable, J
 WARNING_TITLE = "⚠️ DO NOT SEND MESSAGES HERE!"
 WARNING_DESC = "this channel is a **trap** for hacked accounts!\nsending any message here will result in a **softban**."
 
-STATE_FILE = "trap_state.json"  # nyimpen config tiap server: {guild_id: {trap_channel_id, count, pinned_message_id, log_channel_id, media_helper}}
+DATA_DIR = os.getenv("DATA_DIR", ".")  # folder buat data persistent, di-set via volume mount path
+os.makedirs(DATA_DIR, exist_ok=True)
+STATE_FILE = os.path.join(DATA_DIR, "trap_state.json")  # nyimpen config tiap server: {guild_id: {trap_channel_id, count, pinned_message_id, log_channel_id, media_helper}}
 
 # ====== MEDIA HELPER (download & re-upload video) ======
 MEDIA_URL_REGEX = re.compile(
