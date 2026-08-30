@@ -48,6 +48,64 @@ def find_media_urls(content: str):
     return MEDIA_URL_REGEX.findall(content)
 
 
+# ====== ANTI-PHISHING ======
+GENERIC_URL_REGEX = re.compile(r"https?://\S+", re.IGNORECASE)
+
+# domain yang udah diketahui/dilaporkan sebagai phishing (bisa terus ditambah)
+KNOWN_PHISHING_DOMAINS = {
+    "discocl.com", "discordapp.gift", "discord-nitro.info", "dlscord.com",
+    "discordgift.site", "discordnitro.gift", "discrod-nitro.com",
+    "steamcommunlty.com", "steamcommnuity.com", "steampoweredd.com",
+    "steamwallet-gift.com", "roblox-gift.com", "robux-free.com",
+    "dlscordapp.com", "discord-airdrop.com", "discord-gg.net",
+    "steamcomrnunity.com", "stearncommunity.com",
+}
+
+# domain resmi yang harus di-whitelist (biar link Discord invite/Steam asli gak ke-flag)
+OFFICIAL_DOMAINS = {
+    "discord.com", "discordapp.com", "discord.gg", "discord.media",
+    "discordstatus.com", "steamcommunity.com", "steampowered.com",
+    "roblox.com", "rbxcdn.com", "robloxlabs.com",
+}
+
+# kata kunci brand yang sering ditiru typosquatting
+BRAND_KEYWORDS = ["discord", "steamcommunity", "steampowered", "roblox", "nitro"]
+
+
+def _extract_domain(url: str) -> str:
+    match = re.match(r"https?://([^/\s]+)", url, re.IGNORECASE)
+    if not match:
+        return ""
+    return match.group(1).lower().lstrip("www.")
+
+
+def _is_official_domain(domain: str) -> bool:
+    return any(domain == d or domain.endswith("." + d) for d in OFFICIAL_DOMAINS)
+
+
+def find_phishing_urls(content: str):
+    """Scan pesan, return list (url, domain) yang kedeteksi phishing."""
+    results = []
+    for url in GENERIC_URL_REGEX.findall(content):
+        domain = _extract_domain(url)
+        if not domain:
+            continue
+
+        if _is_official_domain(domain):
+            continue
+
+        # cek 1: domain persis ada di daftar known phishing
+        if domain in KNOWN_PHISHING_DOMAINS or any(domain.endswith("." + d) for d in KNOWN_PHISHING_DOMAINS):
+            results.append((url, domain))
+            continue
+
+        # cek 2: domain nyerempet nama brand tapi bukan domain resmi -> typosquat mencurigakan
+        if any(brand in domain for brand in BRAND_KEYWORDS):
+            results.append((url, domain))
+
+    return results
+
+
 def download_video(url: str, max_bytes: int) -> str:
     """Download video pakai yt-dlp, return path file. Dijalanin di thread terpisah biar gak nge-block bot."""
     filename = os.path.join(DOWNLOAD_DIR, f"{uuid.uuid4().hex}.mp4")
@@ -274,7 +332,8 @@ def set_guild_config(guild_id: int, **kwargs):
             "count": 0,
             "pinned_message_id": None,
             "log_channel_id": None,
-            "media_helper": False,  # default OFF, harus di-enable manual per server
+            "media_helper": True,  # default ON, gak perlu di-enable manual lagi
+            "anti_phishing": False,  # default OFF, harus di-enable manual per server
         }
     state[key].update(kwargs)
     save_state(state)
@@ -335,9 +394,9 @@ async def on_message(message: discord.Message):
     if message.author.bot or not message.guild:
         return
 
-    cfg = get_guild_config(message.guild.id)
+    cfg = get_guild_config(message.guild.id) or {}
 
-    if cfg and cfg.get("trap_channel_id") == message.channel.id:
+    if cfg.get("trap_channel_id") == message.channel.id:
         member = message.author
 
         if message.id == cfg.get("pinned_message_id"):
@@ -373,8 +432,38 @@ async def on_message(message: discord.Message):
 
         return
 
+    # ====== ANTI-PHISHING ======
+    if cfg.get("anti_phishing"):
+        phishing_hits = find_phishing_urls(message.content)
+        if phishing_hits:
+            author = message.author
+            try:
+                await message.delete()
+            except (discord.Forbidden, discord.NotFound):
+                pass
+
+            domains = ", ".join(f"`{d}`" for _, d in phishing_hits)
+            await message.channel.send(
+                f"🚨 **PHISHING TERDETEKSI!**\n"
+                f"Pesan dari {author.mention} mengandung link berbahaya dan sudah dihapus.\n"
+                f"Domain mencurigakan: {domains}\n"
+                f"⚠️ Jangan klik link seperti ini, apalagi masukin data akun/kartu."
+            )
+
+            log_channel_id = cfg.get("log_channel_id")
+            if log_channel_id:
+                log_channel = bot.get_channel(log_channel_id)
+                if log_channel:
+                    embed = discord.Embed(
+                        title="🚨 Phishing Link Terdeteksi",
+                        description=f"**User:** {author.mention} (`{author.id}`)\n**Domain:** {domains}",
+                        color=discord.Color.red(),
+                    )
+                    await log_channel.send(embed=embed)
+            return
+
     # ====== MEDIA HELPER ======
-    if cfg and cfg.get("media_helper"):
+    if cfg.get("media_helper", True):
         urls = find_media_urls(message.content)
         if urls:
             max_bytes = get_max_upload_bytes(message.guild)
@@ -499,6 +588,18 @@ async def mediahelper(ctx, mode: str = None):
     set_guild_config(ctx.guild.id, media_helper=(mode == "on"))
     status = "diaktifkan ✅" if mode == "on" else "dimatikan ❌"
     await ctx.send(f"Media helper (auto-embed TikTok/IG/FB) {status} untuk server ini.")
+
+
+@bot.command()
+@commands.has_permissions(manage_guild=True)
+async def antiphishing(ctx, mode: str = None):
+    """Aktifin/matiin deteksi link phishing otomatis di semua channel. Contoh: !antiphishing on"""
+    if mode not in ("on", "off"):
+        await ctx.send("Pakai: `!antiphishing on` atau `!antiphishing off`")
+        return
+    set_guild_config(ctx.guild.id, anti_phishing=(mode == "on"))
+    status = "diaktifkan ✅" if mode == "on" else "dimatikan ❌"
+    await ctx.send(f"Anti-phishing (deteksi link berbahaya) {status} untuk server ini.")
 
 
 @bot.command()
