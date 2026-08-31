@@ -795,6 +795,7 @@ ROASTING_LIST = [
     "Kalau kebodohan bisa diwariskan, keluarga lu punya warisan budaya yang kuat.",
     "Lu bukan clown, clown masih dibayar buat menghibur orang.",
     "Kalau ketidakbergunaan punya mascot, kemungkinan besar mukanya mirip lu.",
+    "Bau orang belum imo",
 ]
 
 
@@ -1075,7 +1076,67 @@ def save_state(state):
         json.dump(state, f)
 
 
-state = load_state()  # key: str(guild_id) -> dict
+state = load_state()  # key: str(guild_id) -> dict, kecuali "__reminders__" -> list reminder
+
+
+def get_reminders() -> list:
+    return state.get("__reminders__", [])
+
+
+def save_reminders(reminders: list):
+    state["__reminders__"] = reminders
+    save_state(state)
+
+
+def add_reminder(user_id: int, channel_id: int, remind_at: float, message: str):
+    reminders = get_reminders()
+    reminders.append({
+        "id": uuid.uuid4().hex,
+        "user_id": user_id,
+        "channel_id": channel_id,
+        "remind_at": remind_at,
+        "message": message,
+    })
+    save_reminders(reminders)
+
+
+DURATION_REGEX = re.compile(r"^(\d+)([smhd])$")
+DURATION_MULTIPLIER = {"s": 1, "m": 60, "h": 3600, "d": 86400}
+
+
+def parse_duration(text: str):
+    match = DURATION_REGEX.match(text.strip().lower())
+    if not match:
+        return None
+    value, unit = match.groups()
+    return int(value) * DURATION_MULTIPLIER[unit]
+
+
+@tasks.loop(seconds=30)
+async def reminder_task():
+    now = time.time()
+    reminders = get_reminders()
+    due = [r for r in reminders if r["remind_at"] <= now]
+    remaining = [r for r in reminders if r["remind_at"] > now]
+
+    if due:
+        save_reminders(remaining)
+        for r in due:
+            content = f"⏰ Reminder buat <@{r['user_id']}>: {r['message']}"
+            try:
+                channel = bot.get_channel(r["channel_id"])
+                if channel:
+                    await channel.send(content)
+                else:
+                    user = await bot.fetch_user(r["user_id"])
+                    await user.send(content)
+            except Exception as e:
+                print(f"[reminder] Gagal kirim reminder: {e}")
+
+
+@reminder_task.before_loop
+async def before_reminder_task():
+    await bot.wait_until_ready()
 
 
 def get_guild_config(guild_id: int):
@@ -1152,6 +1213,9 @@ async def on_ready():
 
     if not sotd_task.is_running():
         sotd_task.start()
+
+    if not reminder_task.is_running():
+        reminder_task.start()
 
 
 @bot.event
@@ -1596,6 +1660,19 @@ async def fakta(ctx, user: discord.Member = None):
     name = normalize_font_safe(target.display_name)
     fact = generate_fakta(name)
     await ctx.send(f"📌 **Fakta unik:**\n{fact}")
+
+
+@bot.command()
+async def remindme(ctx, durasi: str, *, pesan: str = "Waktunya!"):
+    """Reminder personal. Contoh: !remindme 30m beli pulsa (satuan: s/m/h/d)"""
+    seconds = parse_duration(durasi)
+    if seconds is None or seconds <= 0:
+        await ctx.send("❌ Format durasi salah. Pakai angka + satuan, contoh: `30m`, `2h`, `1d`, `45s`")
+        return
+
+    remind_at = time.time() + seconds
+    add_reminder(ctx.author.id, ctx.channel.id, remind_at, pesan)
+    await ctx.send(f"⏰ Oke {ctx.author.display_name}, aku ingetin **{pesan}** dalam **{durasi}** lagi.")
 
 
 @bot.command()
