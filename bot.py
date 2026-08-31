@@ -419,6 +419,14 @@ def get_rate_comment(score: int) -> str:
     return RATE_TIERS[-1][1].format(emoji=RATE_EMOJIS[-1])
 
 
+# ====== HELPER WAKTU (WIB) ======
+def get_wib_today() -> str:
+    """Tanggal hari ini di WIB (UTC+7), dipakai buat semua fitur yang reset harian.
+    Biar hari ganti PAS jam 00:00 WIB, bukan ikut jam server (UTC)."""
+    now_wib = datetime.datetime.utcnow() + datetime.timedelta(hours=7)
+    return now_wib.date().isoformat()
+
+
 # ====== NASIB (ramalan harian ngaco) ======
 NASIB_LIST = [
     "Hari ini rezekimu lancar, asal jangan rebahan mulu.",
@@ -440,7 +448,7 @@ NASIB_LIST = [
 
 
 def get_daily_fortune(user_id: int) -> str:
-    today = datetime.date.today().isoformat()
+    today = get_wib_today()
     combined = f"{user_id}::{today}"
     digest = hashlib.md5(combined.encode()).hexdigest()
     index = int(digest, 16) % len(NASIB_LIST)
@@ -452,7 +460,7 @@ def pick_daily_jodoh(user_id: int, guild_id: int, candidate_ids: list):
     """Pilih 1 kandidat, konsisten per hari per user per server."""
     if not candidate_ids:
         return None
-    today = datetime.date.today().isoformat()
+    today = get_wib_today()
     combined = f"{user_id}::{guild_id}::{today}"
     digest = hashlib.md5(combined.encode()).hexdigest()
     index = int(digest, 16) % len(candidate_ids)
@@ -801,7 +809,7 @@ ROASTING_LIST = [
 
 def get_roast(target_id: int) -> str:
     """Random tapi dibikin agak konsisten per hari biar gak spam re-roll."""
-    today = datetime.date.today().isoformat()
+    today = get_wib_today()
     digest = hashlib.md5(f"{target_id}::roast::{today}".encode()).hexdigest()
     return ROASTING_LIST[int(digest, 16) % len(ROASTING_LIST)]
 
@@ -948,12 +956,30 @@ FAKTA_TEMPLATES = [
     "{name} punya rekor dunia gak resmi: rebahan terlama tanpa alasan jelas.",
     "Menurut mitos setempat, {name} adalah reinkarnasi dari alarm yang gak pernah digubris.",
     "{name} dipercaya bisa memprediksi cuaca lewat mood WhatsApp Story-nya.",
+    "{name} punya sertifikat gak resmi sebagai juara bertahan war diskon tengah malam.",
+    "Konon {name} bisa buka 47 tab browser tanpa laptop nge-lag, ajaib.",
+    "{name} pernah tercatat ketiduran pas lagi ngomong sendiri di video call.",
+    "Menurut legenda warkop, {name} adalah pelanggan setia meja pojok sejak SMP.",
+    "{name} punya kekuatan super: bisa telat padahal udah siap dari sejam lalu.",
+    "Ilmuwan menyebut {name} sebagai spesies langka: bangun pagi tanpa alarm.",
+    "{name} diduga kuat adalah admin anonim grup gosip sekolah dulu.",
+    "Konon {name} hafal semua playlist Spotify-nya sendiri di luar kepala.",
+    "{name} tercatat sebagai orang yang paling jago bikin alasan telat kreatif.",
+    "Menurut warga sekitar, {name} adalah pelanggan tetap ojol tengah malam.",
+    "{name} dipercaya bisa nebak isi kulkas orang cuma dari baunya doang.",
+    "Rumor beredar {name} punya PhD tidak resmi di bidang rebahan produktif.",
+    "{name} pernah menang debat sama diri sendiri dan tetap kalah juga.",
+    "Kabarnya {name} bisa nyanyi full lirik lagu tapi lupa nama penyanyinya.",
+    "{name} punya rekam jejak gak pernah nonton film sampai abis tanpa ketiduran.",
 ]
 
 
-def generate_fakta(name: str) -> str:
-    template = random.choice(FAKTA_TEMPLATES)
-    return template.format(name=name)
+def generate_fakta(target_id: int) -> str:
+    """Konsisten per hari (WIB) per orang, biar gak beda-beda tiap kali dipanggil dalam sehari."""
+    today = get_wib_today()
+    digest = hashlib.md5(f"{target_id}::fakta::{today}".encode()).hexdigest()
+    index = int(digest, 16) % len(FAKTA_TEMPLATES)
+    return FAKTA_TEMPLATES[index]
 
 
 # ====== LAST.FM SOTD (Song of the Day) ======
@@ -1005,7 +1031,7 @@ async def fetch_top_tracks(limit: int = 200):
 def pick_daily_track(tracks: list, guild_id: int):
     if not tracks:
         return None
-    today = datetime.date.today().isoformat()
+    today = get_wib_today()
     digest = hashlib.md5(f"{guild_id}::{today}".encode()).hexdigest()
     return tracks[int(digest, 16) % len(tracks)]
 
@@ -1655,10 +1681,11 @@ async def fanfic(ctx, user1: discord.Member, user2: discord.Member = None):
 
 @bot.command()
 async def fakta(ctx, user: discord.Member = None):
-    """Fakta ngaco receh tentang seseorang. Contoh: !fakta @user"""
+    """Fakta ngaco receh tentang seseorang, ganti tiap hari. Contoh: !fakta @user"""
     target = user or ctx.author
     name = normalize_font_safe(target.display_name)
-    fact = generate_fakta(name)
+    template = generate_fakta(target.id)
+    fact = template.format(name=name)
     await ctx.send(f"📌 **Fakta unik:**\n{fact}")
 
 
