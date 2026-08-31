@@ -25,9 +25,15 @@ DATA_DIR = os.getenv("DATA_DIR", ".")  # folder buat data persistent, di-set via
 os.makedirs(DATA_DIR, exist_ok=True)
 STATE_FILE = os.path.join(DATA_DIR, "trap_state.json")  # nyimpen config tiap server: {guild_id: {trap_channel_id, count, pinned_message_id, log_channel_id, media_helper}}
 
-# ====== MEDIA HELPER (download & re-upload video) ======
-MEDIA_URL_REGEX = re.compile(
-    r"https?://(?:www\.|vm\.|vt\.)?(?:tiktok\.com|instagram\.com|facebook\.com|fb\.watch)\S+",
+# ====== MEDIA HELPER ======
+# TikTok: cukup ganti domain ke versi "fix" biar Discord auto-embed (gak di-download,
+# soalnya kebanyakan link yang share itu TikTok dan size-nya sering gak muat di-download+upload)
+TIKTOK_URL_REGEX = re.compile(r"https?://(?:www\.|vm\.|vt\.)?tiktok\.com\S+", re.IGNORECASE)
+TIKTOK_DOMAIN_REGEX = re.compile(r"(https?://)(?:www\.|vm\.|vt\.)?tiktok\.com", re.IGNORECASE)
+
+# Instagram & Facebook: didownload beneran terus di-upload ulang sebagai file video
+DOWNLOAD_URL_REGEX = re.compile(
+    r"https?://(?:www\.)?(?:instagram\.com|facebook\.com|fb\.watch)\S+",
     re.IGNORECASE,
 )
 
@@ -50,8 +56,17 @@ def get_max_upload_bytes(guild: discord.Guild) -> int:
     return limit - SAFETY_MARGIN
 
 
+def find_tiktok_urls(content: str):
+    return TIKTOK_URL_REGEX.findall(content)
+
+
+def fix_tiktok_link(url: str) -> str:
+    return TIKTOK_DOMAIN_REGEX.sub(r"\1tnktok.com", url)
+
+
 def find_media_urls(content: str):
-    return MEDIA_URL_REGEX.findall(content)
+    """Link IG/FB doang yang didownload; TikTok ditangani terpisah lewat find_tiktok_urls."""
+    return DOWNLOAD_URL_REGEX.findall(content)
 
 
 # ====== ANTI-PHISHING ======
@@ -924,18 +939,35 @@ def build_fbi_image(avatar_bytes: bytes) -> io.BytesIO:
 
 # ====== FANFIC ======
 FANFIC_TEMPLATES = [
+    # romance (dikit aja, jangan monoton)
     "Terjebak di Lift Bersama {b}: Kisah Cinta {a} yang Tak Terduga",
     "CEO Toxic {b} dan Sekretaris Polos {a}",
     "Dijodohkan Paksa: {a} Harus Menikahi {b} demi Warisan Keluarga",
-    "Mantan Jadi Atasan: {a} Kembali Bertemu {b} Setelah 10 Tahun",
-    "{a} dan {b}: Cinta Bersemi di Warung Kopi Ujung Gang",
-    "Rahasia {b} yang Membuat {a} Jatuh Cinta Diam-Diam",
-    "Suami Kontrak: {a} Terpaksa Menikah dengan {b} Selama Setahun",
     "Bad Boy {b} Ternyata Menyukai {a} Sejak SMA",
-    "{a} Salah Kirim Chat ke {b}, Berujung Cinta Lokasi",
-    "Reinkarnasi: {a} dan {b} Bertemu Lagi di Kehidupan Kedua",
+    # comedy/absurd
+    "{a} dan {b} Kena Tilang Bareng Gara-Gara Lupa Bawa SIM",
+    "Salah Masuk Grup WA: {a} Ketauan Julidin {b} Sendiri",
+    "{a} Ngutang ke {b} Seumur Hidup Gara-Gara Kalah Taruhan Bola",
+    "Petualangan {a} dan {b} Nyari Colokan di Mall Pas Mati Lampu",
+    "{a} Kena Prank {b} Pas Lagi Video Call Sama Gebetan",
+    "Kasus Misterius: Siapa yang Ngabisin Snack {a} di Kulkas Kantor? Tersangka Utama: {b}",
+    # action/horror/mystery
+    "{a} dan {b} Terjebak di Rumah Hantu Pas Study Tour",
+    "Misi Rahasia: {a} dan {b} Diam-Diam Jadi Agen Mata-Mata Kompleks",
+    "{a} Dikejar Debt Collector, {b} Malah Sibuk Rekam buat Konten",
+    "Detektif {a} Menyelidiki Kasus Hilangnya Charger {b}",
+    "{a} dan {b} Selamat dari Zombie Apocalypse Modal Sepeda Ontel",
+    # slice of life absurd
+    "{a} Nekat War Diskon Jam 3 Pagi, {b} Cuma Bisa Nonton",
+    "Drama Kosan: {a} dan {b} Rebutan Kamar Mandi Tiap Pagi",
+    "{a} Jadi Admin Grup Julid, {b} Korban Pertamanya",
+    "Rahasia Dapur: {a} Ternyata Diam-Diam Belajar Masak buat {b}",
+    "{a} dan {b} Nyasar Pas Healing ke Gunung, Sinyal Ilang Total",
 ]
-FANFIC_TAGS = ["[ANGST]", "[FLUFF]", "[COMEDY]", "[DRAMA]", "[SLOW BURN]", "[HAPPY ENDING]", "[PLOT TWIST]"]
+FANFIC_TAGS = [
+    "[ANGST]", "[FLUFF]", "[COMEDY]", "[DRAMA]", "[SLOW BURN]",
+    "[HAPPY ENDING]", "[PLOT TWIST]", "[ACTION]", "[HORROR]", "[MYSTERY]", "[CRACK FIC]",
+]
 
 
 def generate_fanfic_title(name_a: str, name_b: str) -> str:
@@ -1054,6 +1086,9 @@ async def sotd_task():
     today_str = now_wib.date().isoformat()
 
     for guild_id_str, cfg in list(state.items()):
+        if not isinstance(cfg, dict):
+            continue  # skip key non-guild kayak "__reminders__"
+
         channel_id = cfg.get("sotd_channel_id")
         sotd_time = cfg.get("sotd_time")
         last_posted = cfg.get("sotd_last_posted_date")
@@ -1319,6 +1354,19 @@ async def on_message(message: discord.Message):
 
     # ====== MEDIA HELPER ======
     if cfg.get("media_helper", True):
+        # TikTok: cukup fix domain-nya, biar Discord auto-embed sendiri (gak didownload)
+        tiktok_urls = find_tiktok_urls(message.content)
+        if tiktok_urls:
+            fixed_links = "\n".join(fix_tiktok_link(u) for u in tiktok_urls)
+            try:
+                await message.channel.send(
+                    f"🔗 Fixed embed dari **{message.author.display_name}**:\n{fixed_links}"
+                )
+                await message.edit(suppress=True)
+            except discord.HTTPException:
+                pass
+
+        # Instagram & Facebook: didownload beneran, di-upload ulang sebagai file
         urls = find_media_urls(message.content)
         if urls:
             max_bytes = get_max_upload_bytes(message.guild)
