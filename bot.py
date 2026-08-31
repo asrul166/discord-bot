@@ -11,6 +11,7 @@ import hashlib
 import random
 import datetime
 import time
+import math
 import yt_dlp
 import aiohttp
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps
@@ -367,41 +368,88 @@ def _draw_heart(draw: ImageDraw.ImageDraw, center_x: int, center_y: int, size: i
     )
 
 
+def _make_square_avatar(avatar_bytes: bytes, size: int, rotate_deg: float, border_color) -> Image.Image:
+    """Avatar kotak dengan border, dirotasi dikit biar keliatan dinamis kayak trading card."""
+    avatar = Image.open(io.BytesIO(avatar_bytes)).convert("RGB")
+    avatar = ImageOps.fit(avatar, (size, size), method=Image.LANCZOS)
+
+    bordered = Image.new("RGB", (size + 16, size + 16), border_color)
+    bordered.paste(avatar, (8, 8))
+
+    rotated = bordered.convert("RGBA").rotate(rotate_deg, expand=True, resample=Image.BICUBIC)
+    return rotated
+
+
+def _draw_starburst(draw: ImageDraw.ImageDraw, cx: int, cy: int, r_outer: int, r_inner: int, points: int, color):
+    angle_step = 360 / (points * 2)
+    coords = []
+    for i in range(points * 2):
+        r = r_outer if i % 2 == 0 else r_inner
+        angle = math.radians(i * angle_step - 90)
+        coords.append((cx + r * math.cos(angle), cy + r * math.sin(angle)))
+    draw.polygon(coords, fill=color)
+
+
 def build_ship_image(avatar1_bytes: bytes, avatar2_bytes: bytes, pct: int) -> io.BytesIO:
-    W, H = 900, 420
-    bg = Image.new("RGB", (W, H), (18, 18, 24))
+    """Tema 'VS Battle Card' ala fighting game: background split diagonal, avatar kotak miring, VS di tengah."""
+    W, H = 1200, 600
+
+    # tentuin warna tema berdasarkan persentase (makin tinggi makin panas warnanya)
+    if pct >= 70:
+        color_left, color_right = (200, 40, 60), (230, 120, 30)
+    elif pct >= 40:
+        color_left, color_right = (60, 70, 190), (150, 60, 190)
+    else:
+        color_left, color_right = (50, 60, 70), (80, 90, 100)
+
+    bg = Image.new("RGB", (W, H), (15, 15, 20))
     draw = ImageDraw.Draw(bg)
 
-    avatar_size = 220
-    circle1 = _make_circle_avatar(avatar1_bytes, avatar_size)
-    circle2 = _make_circle_avatar(avatar2_bytes, avatar_size)
-    avatar_y = 60
-    bg.paste(circle1, (60, avatar_y), circle1)
-    bg.paste(circle2, (W - avatar_size - 60, avatar_y), circle2)
+    # background split diagonal 2 warna
+    draw.polygon([(0, 0), (W // 2 + 100, 0), (W // 2 - 100, H), (0, H)], fill=color_left)
+    draw.polygon([(W // 2 + 100, 0), (W, 0), (W, H), (W // 2 - 100, H)], fill=color_right)
 
-    # heart di tengah, warnanya makin merah tua kalau persentase makin tinggi
-    heart_color = (255, max(40, 180 - pct), max(60, 180 - pct))
-    _draw_heart(draw, W // 2, avatar_y + avatar_size // 2 - 10, 70, heart_color)
+    # garis pembatas diagonal putih tipis
+    draw.line([(W // 2 + 100, 0), (W // 2 - 100, H)], fill=(255, 255, 255), width=6)
 
-    pct_font = _load_font(40, italic=False)
+    # avatar kotak, dirotasi berlawanan arah biar dinamis
+    avatar_size = 260
+    card1 = _make_square_avatar(avatar1_bytes, avatar_size, 8, (255, 255, 255))
+    card2 = _make_square_avatar(avatar2_bytes, avatar_size, -8, (255, 255, 255))
+    avatar_y = 90
+    bg.paste(card1, (70, avatar_y), card1)
+    bg.paste(card2, (W - card2.width - 70, avatar_y), card2)
+
+    # teks "VS" besar di tengah atas
+    vs_font = _load_font(70, italic=False)
+    vs_text = "VS"
+    vs_w = draw.textlength(vs_text, font=vs_font)
+    vs_y = 60
+    for dx in (-3, 3):
+        for dy in (-3, 3):
+            draw.text((W // 2 - vs_w // 2 + dx, vs_y + dy), vs_text, font=vs_font, fill="black")
+    draw.text((W // 2 - vs_w // 2, vs_y), vs_text, font=vs_font, fill="white")
+
+    # starburst + persentase di tengah bawah
+    star_cy = avatar_y + avatar_size + 90
+    star_color = (255, 210, 40)
+    _draw_starburst(draw, W // 2, star_cy, 110, 78, 10, star_color)
+
+    pct_font = _load_font(56, italic=False)
     pct_text = f"{pct}%"
     pct_w = draw.textlength(pct_text, font=pct_font)
-    draw.text((W // 2 - pct_w // 2, avatar_y + avatar_size // 2 - 18), pct_text, font=pct_font, fill="white")
+    draw.text((W // 2 - pct_w // 2, star_cy - 32), pct_text, font=pct_font, fill=(30, 20, 10))
 
-    # progress bar
-    bar_x0, bar_x1 = 80, W - 80
-    bar_y = avatar_y + avatar_size + 50
-    bar_h = 26
-    draw.rounded_rectangle((bar_x0, bar_y, bar_x1, bar_y + bar_h), radius=bar_h // 2, fill=(40, 40, 48))
-    fill_width = int((bar_x1 - bar_x0) * (pct / 100))
-    if fill_width > 0:
-        draw.rounded_rectangle((bar_x0, bar_y, bar_x0 + fill_width, bar_y + bar_h), radius=bar_h // 2, fill=heart_color)
-
-    # caption
+    # caption/badge di paling bawah
     caption = get_ship_caption(pct)
-    caption_font = _load_font(28, italic=True)
+    caption_font = _load_font(32, italic=True)
     caption_w = draw.textlength(caption, font=caption_font)
-    draw.text((W // 2 - caption_w // 2, bar_y + bar_h + 30), caption, font=caption_font, fill=(210, 210, 216))
+    badge_y = star_cy + 100
+    draw.rounded_rectangle(
+        (W // 2 - caption_w // 2 - 30, badge_y - 14, W // 2 + caption_w // 2 + 30, badge_y + 46),
+        radius=30, fill=(0, 0, 0, 160),
+    )
+    draw.text((W // 2 - caption_w // 2, badge_y), caption, font=caption_font, fill="white")
 
     buf = io.BytesIO()
     bg.save(buf, format="PNG")
@@ -1068,14 +1116,32 @@ def pick_daily_track(tracks: list, guild_id: int):
     return tracks[int(digest, 16) % len(tracks)]
 
 
+async def fetch_cover_art(name: str, artist: str):
+    """Last.fm chart API sering ngebalikin placeholder generik (bintang putih),
+    jadi ambil cover art asli dari iTunes Search API (gratis, gak perlu API key)."""
+    params = {"term": f"{artist} {name}", "entity": "song", "limit": 1}
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.get("https://itunes.apple.com/search", params=params) as resp:
+                data = await resp.json()
+        results = data.get("results", [])
+        if results:
+            art_url = results[0].get("artworkUrl100", "")
+            if art_url:
+                return art_url.replace("100x100bb", "600x600bb")
+    except Exception as e:
+        print(f"[sotd] Gagal ambil cover art: {e}")
+    return None
+
+
 def build_sotd_embed(track: dict) -> discord.Embed:
     embed = discord.Embed(
         title="🎵 Song of the Day",
-        description=f"**{track['name']}**\n{track['artist']}\n\n[Lihat di Last.fm]({track['url']})",
+        description=f"**{track['name']}**\n{track['artist']}\n\n[Visit Song]({track['url']})",
         color=discord.Color.green(),
     )
     if track.get("cover"):
-        embed.set_thumbnail(url=track["cover"])
+        embed.set_image(url=track["cover"])  # set_image (bukan thumbnail) biar tampil gede
     return embed
 
 
@@ -1104,6 +1170,7 @@ async def sotd_task():
                 tracks = await fetch_top_tracks()
                 track = pick_daily_track(tracks, int(guild_id_str))
                 if track:
+                    track["cover"] = await fetch_cover_art(track["name"], track["artist"])
                     await channel.send(embed=build_sotd_embed(track))
             except Exception as e:
                 print(f"[sotd] Gagal post di guild {guild_id_str}: {e}")
@@ -1650,8 +1717,10 @@ async def sotdnow(ctx):
         try:
             tracks = await fetch_top_tracks()
             track = pick_daily_track(tracks, ctx.guild.id)
+            if track:
+                track["cover"] = await fetch_cover_art(track["name"], track["artist"])
         except Exception as e:
-            await ctx.send(f"❌ Gagal ambil data dari Spotify: `{e}`")
+            await ctx.send(f"❌ Gagal ambil data dari Last.fm: `{e}`")
             return
 
     if not track:
