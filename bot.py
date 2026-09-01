@@ -576,6 +576,32 @@ def compute_vs_result(id1: int, id2: int, guild_id: int):
     return winner_id == id1, score
 
 
+def record_vs_win(guild_id: int, winner_id: int):
+    """Tambah 1 kemenangan buat winner_id, dipakai buat leaderboard !vsstats."""
+    cfg = get_guild_config(guild_id) or {}
+    stats = dict(cfg.get("vs_stats", {}))
+    key = str(winner_id)
+    stats[key] = stats.get(key, 0) + 1
+    set_guild_config(guild_id, vs_stats=stats)
+
+
+def get_vs_leaderboard(guild_id: int, limit: int = 10):
+    """Return list (user_id, wins) urut dari yang paling banyak menang."""
+    cfg = get_guild_config(guild_id) or {}
+    stats = cfg.get("vs_stats", {})
+    ranked = sorted(stats.items(), key=lambda item: item[1], reverse=True)
+    return [(int(uid), wins) for uid, wins in ranked[:limit]]
+
+
+def is_big_match(guild_id: int, id1: int, id2: int) -> bool:
+    """True kalau id1 & id2 adalah top 1 & top 2 di leaderboard vs server ini."""
+    top2 = get_vs_leaderboard(guild_id, limit=2)
+    if len(top2) < 2:
+        return False
+    top_ids = {top2[0][0], top2[1][0]}
+    return {id1, id2} == top_ids
+
+
 # ====== RATE ======
 RATE_TIERS = [
     (10, "Astaghfirullah... {emoji}"),
@@ -1404,6 +1430,7 @@ def set_guild_config(guild_id: int, **kwargs):
             "sotd_channel_id": None,
             "sotd_time": None,  # format "HH:MM" (WIB)
             "sotd_last_posted_date": None,
+            "vs_stats": {},  # {user_id_str: jumlah_menang}, dipakai buat leaderboard !vsstats
         }
     state[key].update(kwargs)
     save_state(state)
@@ -1774,6 +1801,7 @@ async def vs_command(ctx, user1: discord.Member, user2: discord.Member = None):
     winner = user1 if user1_wins else user2
     winner_side = "left" if user1_wins else "right"
     caption = get_vs_caption(score)
+    big_match = is_big_match(ctx.guild.id, user1.id, user2.id)
 
     async with ctx.typing():
         try:
@@ -1784,10 +1812,39 @@ async def vs_command(ctx, user1: discord.Member, user2: discord.Member = None):
             await ctx.send(f"❌ Gagal bikin battle: `{e}`")
             return
 
+    record_vs_win(ctx.guild.id, winner.id)
+
+    header = "🔥 **BIG MATCH!** 🔥 (Top 1 vs Top 2)\n" if big_match else ""
     await ctx.send(
-        content=f"⚔️ **{user1.display_name}** VS **{user2.display_name}**\n🏆 Pemenang: **{winner.display_name}**",
+        content=f"{header}⚔️ **{user1.display_name}** VS **{user2.display_name}**\n🏆 Pemenang: **{winner.display_name}**",
         file=discord.File(image_buf, filename="vs.png"),
     )
+
+
+@bot.command(name="vsstats", aliases=["vstop", "vsleaderboard"])
+async def vsstats_command(ctx):
+    """Liat statistik/leaderboard !vs di server ini. Contoh: !vsstats"""
+    leaderboard = get_vs_leaderboard(ctx.guild.id, limit=10)
+    if not leaderboard:
+        await ctx.send("❌ Belum ada history `!vs` di server ini. Battle dulu gih!")
+        return
+
+    medals = ["🥇", "🥈", "🥉"]
+    lines = []
+    for i, (user_id, wins) in enumerate(leaderboard):
+        member = ctx.guild.get_member(user_id)
+        name = member.display_name if member else f"<@{user_id}>"
+        rank = medals[i] if i < len(medals) else f"#{i + 1}"
+        lines.append(f"{rank} **{name}** — {wins} menang")
+
+    embed = discord.Embed(
+        title="⚔️ VS Leaderboard",
+        description="\n".join(lines),
+        color=discord.Color.gold(),
+    )
+    if len(leaderboard) >= 2:
+        embed.set_footer(text="Top 1 vs Top 2 = BIG MATCH kalau ketemu di !vs 🔥")
+    await ctx.send(embed=embed)
 
 
 @bot.command()
@@ -1969,7 +2026,7 @@ async def remindme(ctx, durasi: str, *, pesan: str = "Waktunya!"):
     await ctx.send(f"⏰ Oke {ctx.author.display_name}, aku ingetin **{pesan}** dalam **{durasi}** lagi.")
 
 
-@bot.command(name="help")
+@bot.command(name="cmdlist")
 async def help_command(ctx):
     """Nunjukin semua fitur/command yang ada."""
     embed = discord.Embed(
@@ -1982,6 +2039,7 @@ async def help_command(ctx):
         name="🎉 Fun & Social",
         value=(
             "`!vs @user` — Battle 2 orang, hasil reset tiap 5 menit\n"
+            "`!vsstats` — Leaderboard kemenangan !vs (top 1 & 2 = BIG MATCH)\n"
             "`!ship @a @b` — Ship 2 orang, dapet persentase jodoh\n"
             "`!rate @user [kategori]` — Kasih skor random\n"
             "`!nasib` — Ramalan ngaco harian\n"
