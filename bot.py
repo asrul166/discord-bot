@@ -471,63 +471,136 @@ def build_ship_image(avatar1_bytes: bytes, avatar2_bytes: bytes, pct: int) -> io
     return buf
 
 
+def _draw_lightning(draw: ImageDraw.ImageDraw, cx: int, H: int, half_width: int, color):
+    """Garis pembatas kilat zig-zag di tengah, ganti dari diagonal lurus biar lebih 'energic'."""
+    points = [
+        (cx, 0),
+        (cx - half_width, H * 0.22),
+        (cx + half_width * 0.4, H * 0.22),
+        (cx - half_width * 0.6, H * 0.5),
+        (cx + half_width, H * 0.5),
+        (cx - half_width * 0.3, H * 0.78),
+        (cx, H),
+    ]
+    draw.line(points, fill=color, width=10, joint="curve")
+
+
+def _radial_gradient(W: int, H: int, center_color, edge_color) -> Image.Image:
+    """Background radial gelap ke terang di tengah, biar berasa 'arena spotlight'."""
+    bg = Image.new("RGB", (W, H), edge_color)
+    max_r = math.hypot(W / 2, H / 2)
+    small = Image.new("RGB", (W // 4, H // 4))
+    small_pixels = small.load()
+    sw, sh = small.size
+    for y in range(sh):
+        for x in range(sw):
+            dx = x * 4 - W / 2
+            dy = y * 4 - H / 2
+            t = min(1.0, math.hypot(dx, dy) / max_r)
+            r = int(center_color[0] + (edge_color[0] - center_color[0]) * t)
+            g = int(center_color[1] + (edge_color[1] - center_color[1]) * t)
+            b = int(center_color[2] + (edge_color[2] - center_color[2]) * t)
+            small_pixels[x, y] = (r, g, b)
+    return small.resize((W, H), Image.BILINEAR)
+
+
 def build_vs_image(avatar1_bytes: bytes, avatar2_bytes: bytes, winner_side: str, score: int, caption: str) -> io.BytesIO:
-    """Tema 'VS Battle Card': background split diagonal, avatar kotak miring, VS di tengah, winner di-highlight."""
+    """Tema 'Arena Spotlight': radial glow gelap, avatar bulat dengan ring power, kilat di tengah,
+    power bar di bawah tiap avatar nunjukin skor, pemenang nyala emas + tag WINNER."""
     W, H = 1200, 600
 
     if score >= 85:
-        color_left, color_right = (200, 40, 60), (230, 120, 30)
+        accent = (255, 70, 90)
     elif score >= 70:
-        color_left, color_right = (60, 70, 190), (150, 60, 190)
+        accent = (150, 90, 255)
     else:
-        color_left, color_right = (50, 60, 70), (80, 90, 100)
+        accent = (80, 170, 255)
 
-    bg = Image.new("RGB", (W, H), (15, 15, 20))
+    bg = _radial_gradient(W, H, center_color=(35, 32, 45), edge_color=(8, 8, 12))
     draw = ImageDraw.Draw(bg)
 
-    draw.polygon([(0, 0), (W // 2 + 100, 0), (W // 2 - 100, H), (0, H)], fill=color_left)
-    draw.polygon([(W // 2 + 100, 0), (W, 0), (W, H), (W // 2 - 100, H)], fill=color_right)
-    draw.line([(W // 2 + 100, 0), (W // 2 - 100, H)], fill=(255, 255, 255), width=6)
+    _draw_lightning(draw, W // 2, H, 70, accent)
 
-    avatar_size = 260
-    gold = (255, 210, 40)
-    grey = (140, 140, 140)
-    border1 = gold if winner_side == "left" else grey
-    border2 = gold if winner_side == "right" else grey
+    avatar_size = 300
+    gold = (255, 205, 40)
+    grey = (110, 110, 120)
+    ring1 = gold if winner_side == "left" else grey
+    ring2 = gold if winner_side == "right" else grey
 
-    card1 = _make_square_avatar(avatar1_bytes, avatar_size, 8, border1)
-    card2 = _make_square_avatar(avatar2_bytes, avatar_size, -8, border2)
-    avatar_y = 90
-    bg.paste(card1, (70, avatar_y), card1)
-    bg.paste(card2, (W - card2.width - 70, avatar_y), card2)
+    avatar_y = 70
+    left_cx, right_cx = 260, W - 260
 
-    # mahkota di atas pemenang (digambar manual, bukan emoji)
-    crown_x = 70 + avatar_size // 2 if winner_side == "left" else W - 70 - avatar_size // 2
-    _draw_crown(draw, crown_x, avatar_y - 55, 70, 45, gold)
+    for cx, avatar_bytes, ring_color, side in [
+        (left_cx, avatar1_bytes, ring1, "left"),
+        (right_cx, avatar2_bytes, ring2, "right"),
+    ]:
+        is_winner = side == winner_side
+        ring_w = 12 if is_winner else 6
+        pad = ring_w + 10
+        # glow ring luar buat pemenang (beberapa lapis makin transparan makin keluar)
+        if is_winner:
+            glow_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+            glow_draw = ImageDraw.Draw(glow_layer)
+            for i, alpha_r in enumerate(range(3, 0, -1)):
+                glow_size = avatar_size + pad * 2 + alpha_r * 14
+                glow_alpha = 90 - i * 25
+                glow_draw.ellipse(
+                    (cx - glow_size // 2, avatar_y - alpha_r * 14 + pad, cx + glow_size // 2, avatar_y + avatar_size + alpha_r * 14 + pad),
+                    outline=(*gold, glow_alpha),
+                    width=3,
+                )
+            bg.paste(glow_layer, (0, 0), glow_layer)
+        draw.ellipse(
+            (cx - avatar_size // 2 - pad, avatar_y - pad, cx + avatar_size // 2 + pad, avatar_y + avatar_size + pad),
+            outline=ring_color, width=ring_w,
+        )
+        circle = _make_circle_avatar(avatar_bytes, avatar_size)
+        if not is_winner:
+            alpha = circle.getchannel("A")
+            grayscale = circle.convert("L").convert("RGBA")
+            grayscale.putalpha(alpha)
+            circle = grayscale
+        bg.paste(circle, (cx - avatar_size // 2, avatar_y), circle)
 
-    vs_font = _load_font(70, italic=False)
+        if is_winner:
+            _draw_crown(draw, cx, avatar_y - 55, 70, 45, gold)
+
+    # VS di tengah dalam lingkaran kecil
+    vs_r = 55
+    draw.ellipse((W // 2 - vs_r, avatar_y + avatar_size // 2 - vs_r, W // 2 + vs_r, avatar_y + avatar_size // 2 + vs_r), fill=(20, 20, 25), outline=accent, width=5)
+    vs_font = _load_font(46, italic=False)
     vs_text = "VS"
     vs_w = draw.textlength(vs_text, font=vs_font)
-    vs_y = 60
-    for dx in (-3, 3):
-        for dy in (-3, 3):
-            draw.text((W // 2 - vs_w // 2 + dx, vs_y + dy), vs_text, font=vs_font, fill="black")
-    draw.text((W // 2 - vs_w // 2, vs_y), vs_text, font=vs_font, fill="white")
+    draw.text((W // 2 - vs_w // 2, avatar_y + avatar_size // 2 - 30), vs_text, font=vs_font, fill="white")
 
-    star_cy = avatar_y + avatar_size + 90
-    _draw_starburst(draw, W // 2, star_cy, 110, 78, 10, gold)
+    # power bar di bawah tiap avatar: pemenang full/tinggi, kalah sisa dari score
+    bar_y = avatar_y + avatar_size + 40
+    bar_w, bar_h = 260, 22
+    winner_pct = score / 100
+    loser_pct = 1 - winner_pct if score < 100 else 0.05
+    for cx, pct, ring_color, side in [
+        (left_cx, winner_pct if winner_side == "left" else loser_pct, ring1, "left"),
+        (right_cx, winner_pct if winner_side == "right" else loser_pct, ring2, "right"),
+    ]:
+        x0 = cx - bar_w // 2
+        draw.rounded_rectangle((x0, bar_y, x0 + bar_w, bar_y + bar_h), radius=bar_h // 2, fill=(40, 40, 48))
+        fill_w = int(bar_w * max(pct, 0.06))
+        draw.rounded_rectangle((x0, bar_y, x0 + fill_w, bar_y + bar_h), radius=bar_h // 2, fill=ring_color)
 
-    ko_font = _load_font(48, italic=False)
-    ko_text = "K.O.!"
-    ko_w = draw.textlength(ko_text, font=ko_font)
-    draw.text((W // 2 - ko_w // 2, star_cy - 28), ko_text, font=ko_font, fill=(30, 20, 10))
+    winner_tag_font = _load_font(30, italic=False)
+    winner_tag = "WINNER"
+    tag_cx = left_cx if winner_side == "left" else right_cx
+    tag_w = draw.textlength(winner_tag, font=winner_tag_font)
+    draw.text((tag_cx - tag_w // 2, bar_y + bar_h + 12), winner_tag, font=winner_tag_font, fill=gold)
 
-    caption_font = _load_font(32, italic=True)
+    # caption di bawah, dalam pill gelap
+    caption_font = _load_font(30, italic=True)
     caption_w = draw.textlength(caption, font=caption_font)
-    badge_y = star_cy + 100
+    badge_y = H - 70
     draw.rounded_rectangle(
-        (W // 2 - caption_w // 2 - 30, badge_y - 14, W // 2 + caption_w // 2 + 30, badge_y + 46),
-        radius=30, fill=(0, 0, 0),
+        (W // 2 - caption_w // 2 - 28, badge_y - 12, W // 2 + caption_w // 2 + 28, badge_y + 42),
+        radius=28, fill=(0, 0, 0),
+        outline=accent, width=2,
     )
     draw.text((W // 2 - caption_w // 2, badge_y), caption, font=caption_font, fill="white")
 
@@ -576,13 +649,25 @@ def compute_vs_result(id1: int, id2: int, guild_id: int):
     return winner_id == id1, score
 
 
-def record_vs_win(guild_id: int, winner_id: int):
-    """Tambah 1 kemenangan buat winner_id, dipakai buat leaderboard !vsstats."""
+def record_vs_win(guild_id: int, id1: int, id2: int, winner_id: int) -> bool:
+    """Tambah 1 kemenangan buat winner_id, TAPI cuma sekali per pasangan per window 5 menit.
+    Return True kalau kemenangan ini beneran dicatat, False kalau udah pernah (anti-farming spam !vs)."""
+    period = get_vs_period()
+    pair_key = "-".join(str(x) for x in sorted([id1, id2]))
+
     cfg = get_guild_config(guild_id) or {}
+    recorded = dict(cfg.get("vs_recorded", {}))
+
+    if recorded.get(pair_key) == period:
+        return False  # pasangan ini udah battle & dicatat di window sekarang, skip biar gak numpuk
+
     stats = dict(cfg.get("vs_stats", {}))
     key = str(winner_id)
     stats[key] = stats.get(key, 0) + 1
-    set_guild_config(guild_id, vs_stats=stats)
+    recorded[pair_key] = period
+
+    set_guild_config(guild_id, vs_stats=stats, vs_recorded=recorded)
+    return True
 
 
 def get_vs_leaderboard(guild_id: int, limit: int = 10):
@@ -1431,6 +1516,7 @@ def set_guild_config(guild_id: int, **kwargs):
             "sotd_time": None,  # format "HH:MM" (WIB)
             "sotd_last_posted_date": None,
             "vs_stats": {},  # {user_id_str: jumlah_menang}, dipakai buat leaderboard !vsstats
+            "vs_recorded": {},  # {"id1-id2": period_terakhir_dicatat}, anti-farming spam !vs
         }
     state[key].update(kwargs)
     save_state(state)
@@ -1812,11 +1898,12 @@ async def vs_command(ctx, user1: discord.Member, user2: discord.Member = None):
             await ctx.send(f"❌ Gagal bikin battle: `{e}`")
             return
 
-    record_vs_win(ctx.guild.id, winner.id)
+    newly_recorded = record_vs_win(ctx.guild.id, user1.id, user2.id, winner.id)
 
     header = "🔥 **BIG MATCH!** 🔥 (Top 1 vs Top 2)\n" if big_match else ""
+    footer = "" if newly_recorded else "\n-# ⏳ Udah dicatat di leaderboard periode ini, tunggu reset 5 menit lagi buat nambah poin."
     await ctx.send(
-        content=f"{header}⚔️ **{user1.display_name}** VS **{user2.display_name}**\n🏆 Pemenang: **{winner.display_name}**",
+        content=f"{header}⚔️ **{user1.display_name}** VS **{user2.display_name}**\n🏆 Pemenang: **{winner.display_name}**{footer}",
         file=discord.File(image_buf, filename="vs.png"),
     )
 
@@ -2026,7 +2113,7 @@ async def remindme(ctx, durasi: str, *, pesan: str = "Waktunya!"):
     await ctx.send(f"⏰ Oke {ctx.author.display_name}, aku ingetin **{pesan}** dalam **{durasi}** lagi.")
 
 
-@bot.command(name="cmdlist")
+@bot.command(name="sukihelp")
 async def help_command(ctx):
     """Nunjukin semua fitur/command yang ada."""
     embed = discord.Embed(
