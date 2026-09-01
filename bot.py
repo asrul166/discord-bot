@@ -612,7 +612,6 @@ def build_vs_image(avatar1_bytes: bytes, avatar2_bytes: bytes, winner_side: str,
 
 # ====== VS BATTLE (siapa menang, reset harian) ======
 VS_CAPTIONS = [
-    (30, "GG!"),
     (59, "LEGENDARY BATTLE!"),
     (69, "Lumayan sengit euy!"),
     (84, "What a battle!"),
@@ -692,7 +691,8 @@ def record_vs_win(guild_id: int, id1: int, id2: int, winner_id: int) -> bool:
 
 
 def get_vs_leaderboard(guild_id: int, limit: int = 10):
-    """Return list (user_id, net_score, wins, losses) urut dari net score (wins - losses) tertinggi."""
+    """Return list (user_id, net_score, wins, losses) urut dari net score (wins - losses) tertinggi.
+    limit=None buat return semua (dipakai buat cari rank user tertentu)."""
     cfg = get_guild_config(guild_id) or {}
     stats = cfg.get("vs_stats", {})
     rows = []
@@ -700,7 +700,17 @@ def get_vs_leaderboard(guild_id: int, limit: int = 10):
         wins, losses = _get_vs_record(cfg, int(uid))
         rows.append((int(uid), wins - losses, wins, losses))
     rows.sort(key=lambda row: row[1], reverse=True)
-    return rows[:limit]
+    return rows if limit is None else rows[:limit]
+
+
+def get_vs_rank(guild_id: int, user_id: int) -> tuple:
+    """Return (rank, total_participant) user ini di leaderboard vs server. rank None kalau belum pernah battle."""
+    all_rows = get_vs_leaderboard(guild_id, limit=None)
+    total = len(all_rows)
+    for i, row in enumerate(all_rows):
+        if row[0] == user_id:
+            return i + 1, total
+    return None, total
 
 
 def is_big_match(guild_id: int, id1: int, id2: int) -> bool:
@@ -845,35 +855,62 @@ def compute_wanted_reward(guild_id: int, user_id: int) -> tuple:
     return max(reward, WANTED_MIN_REWARD), is_most_wanted
 
 
-def build_wanted_poster(avatar_bytes: bytes, name: str, reward: int, is_most_wanted: bool = False) -> io.BytesIO:
-    W, H = 700, 900
+def _paper_vignette(W: int, H: int, base_color) -> Image.Image:
+    """Kertas sepia dengan vignette gelap di pinggir biar berasa poster jadul yang lecek/lusuh."""
+    bg = Image.new("RGB", (W, H), base_color)
+    vignette = Image.new("L", (W, H), 0)
+    vdraw = ImageDraw.Draw(vignette)
+    vdraw.ellipse((-W * 0.25, -H * 0.25, W * 1.25, H * 1.25), fill=255)
+    vignette = vignette.filter(ImageFilter.GaussianBlur(80))
+    dark = Image.new("RGB", (W, H), (60, 40, 20))
+    return Image.composite(bg, dark, vignette)
+
+
+def build_wanted_poster(
+    avatar_bytes: bytes,
+    name: str,
+    reward: int,
+    is_most_wanted: bool = False,
+    wins: int = 0,
+    losses: int = 0,
+    rank: int = None,
+    total_participants: int = 0,
+) -> io.BytesIO:
+    W, H = 700, 960
     sepia_bg = (222, 197, 145)
     border_color = (60, 40, 20)
+    net_score = wins - losses
 
-    bg = Image.new("RGB", (W, H), sepia_bg)
+    bg = _paper_vignette(W, H, sepia_bg)
     draw = ImageDraw.Draw(bg)
 
-    # border tebal ala poster koboi jadul
-    border = 20
-    draw.rectangle((border, border, W - border, H - border), outline=border_color, width=6)
+    # frame ganda ala poster jadul (bukan cuma 1 garis)
+    outer, inner = 18, 28
+    draw.rectangle((outer, outer, W - outer, H - outer), outline=border_color, width=4)
+    draw.rectangle((inner, inner, W - inner, H - inner), outline=border_color, width=1)
+
+    # paku/rivet di 4 sudut, biar berasa ditempel di papan kayu
+    for rx, ry in [(outer, outer), (W - outer, outer), (outer, H - outer), (W - outer, H - outer)]:
+        draw.ellipse((rx - 7, ry - 7, rx + 7, ry + 7), fill=(35, 22, 10))
+        draw.ellipse((rx - 3, ry - 3, rx + 3, ry + 3), fill=(90, 70, 40))
 
     title_font = _load_font(90, italic=False)
     title_text = "WANTED"
     title_w = draw.textlength(title_text, font=title_font)
-    draw.text(((W - title_w) // 2, 50), title_text, font=title_font, fill=border_color)
+    draw.text(((W - title_w) // 2, 48), title_text, font=title_font, fill=border_color)
 
-    sub_font = _load_font(28, italic=True)
+    sub_font = _load_font(26, italic=True)
     sub_text = "MOST WANTED IN TOWN" if is_most_wanted else "DEAD OR ALIVE"
     sub_w = draw.textlength(sub_text, font=sub_font)
-    draw.text(((W - sub_w) // 2, 155), sub_text, font=sub_font, fill=border_color)
+    draw.text(((W - sub_w) // 2, 150), sub_text, font=sub_font, fill=border_color)
 
-    # avatar diconvert sepia/grayscale biar berasa foto jadul
-    avatar_size = 460
+    # avatar diconvert sepia biar berasa foto jadul
+    avatar_size = 420
     avatar = Image.open(io.BytesIO(avatar_bytes)).convert("L")
     avatar = ImageOps.fit(avatar, (avatar_size, avatar_size), method=Image.LANCZOS)
     avatar_sepia = ImageOps.colorize(avatar, black=(40, 25, 10), white=(230, 205, 160))
     avatar_x = (W - avatar_size) // 2
-    avatar_y = 210
+    avatar_y = 195
     bg.paste(avatar_sepia, (avatar_x, avatar_y))
     frame_color = (200, 150, 30) if is_most_wanted else border_color
     frame_width = 8 if is_most_wanted else 4
@@ -882,30 +919,61 @@ def build_wanted_poster(avatar_bytes: bytes, name: str, reward: int, is_most_wan
         outline=frame_color, width=frame_width,
     )
 
-    name_font = _load_font(46, italic=False)
+    # badge ranking di pojok kanan atas foto (starburst + nomor rank server)
+    if rank is not None:
+        badge_color = (200, 150, 30) if rank <= 3 else border_color
+        badge_cx, badge_cy = avatar_x + avatar_size - 10, avatar_y + 10
+        _draw_starburst(draw, badge_cx, badge_cy, 58, 42, 9, badge_color)
+        rank_font = _load_font(28, italic=False)
+        rank_text = f"#{rank}"
+        rank_w = draw.textlength(rank_text, font=rank_font)
+        draw.text((badge_cx - rank_w // 2, badge_cy - 15), rank_text, font=rank_font, fill=(250, 240, 220))
+
+    name_font = _load_font(44, italic=False)
     name_w = draw.textlength(name.upper(), font=name_font)
-    name_y = avatar_y + avatar_size + 30
+    name_y = avatar_y + avatar_size + 24
     draw.text(((W - name_w) // 2, name_y), name.upper(), font=name_font, fill=border_color)
 
     reward_font = _load_font(34, italic=False)
     reward_color = (150, 100, 10) if is_most_wanted else border_color
     reward_text = f"REWARD: Rp {reward:,}".replace(",", ".")
     reward_w = draw.textlength(reward_text, font=reward_font)
-    draw.text(((W - reward_w) // 2, name_y + 65), reward_text, font=reward_font, fill=reward_color)
+    reward_y = name_y + 58
+    draw.text(((W - reward_w) // 2, reward_y), reward_text, font=reward_font, fill=reward_color)
 
-    charge_font = _load_font(20, italic=True)
-    charges = random.choice([
-        "atas tuduhan: gabut berlebihan",
-        "atas tuduhan: PHP tingkat dewa",
-        "atas tuduhan: war diskon tengah malam",
-        "atas tuduhan: spoiler tanpa peringatan",
-        "atas tuduhan: ghosting massal",
-        "atas tuduhan: julid tapi baperan",
-        "atas tuduhan: nyolong pisang di dapur kantor",
-        "atas tuduhan: matiin streak amani",
-    ])
-    charge_w = draw.textlength(charges, font=charge_font)
-    draw.text(((W - charge_w) // 2, name_y + 115), charges, font=charge_font, fill=(80, 60, 40))
+    # plate stats: ganti "tuduhan" jadi rekap ranking VS battle
+    plate_y0 = reward_y + 60
+    plate_y1 = H - outer - 22
+    draw.rounded_rectangle(
+        (inner + 20, plate_y0, W - inner - 20, plate_y1),
+        radius=10, outline=border_color, width=2,
+    )
+
+    stat_label_font = _load_font(18, italic=True)
+    stat_value_font = _load_font(26, italic=False)
+
+    if rank is None:
+        empty_text = "BELUM PERNAH BATTLE !VS"
+        empty_w = draw.textlength(empty_text, font=stat_value_font)
+        draw.text(((W - empty_w) // 2, (plate_y0 + plate_y1) // 2 - 14), empty_text, font=stat_value_font, fill=(90, 65, 35))
+    else:
+        col_w = (W - 2 * (inner + 20)) // 3
+        col_x0 = inner + 20
+        stats_cols = [
+            ("SERVER RANK", f"#{rank}/{total_participants}"),
+            ("RECORD", f"{wins}W-{losses}L"),
+            ("NET SCORE", f"{net_score:+d}"),
+        ]
+        label_y = plate_y0 + 14
+        value_y = label_y + 26
+        for i, (label, value) in enumerate(stats_cols):
+            cx = col_x0 + col_w * i + col_w // 2
+            label_w = draw.textlength(label, font=stat_label_font)
+            draw.text((cx - label_w // 2, label_y), label, font=stat_label_font, fill=(90, 65, 35))
+            value_w = draw.textlength(value, font=stat_value_font)
+            draw.text((cx - value_w // 2, value_y), value, font=stat_value_font, fill=border_color)
+            if i < 2:
+                draw.line((col_x0 + col_w * (i + 1), plate_y0 + 8, col_x0 + col_w * (i + 1), plate_y1 - 8), fill=border_color, width=1)
 
     buf = io.BytesIO()
     bg.save(buf, format="PNG")
@@ -2029,14 +2097,19 @@ async def iq(ctx, user: discord.Member = None):
 
 @bot.command()
 async def wanted(ctx, user: discord.Member = None):
-    """Bikin poster buronan ala koboi jadul dari foto profil. Reward nyambung ke jumlah menang !vs. Contoh: !wanted @user"""
+    """Bikin poster buronan ala koboi jadul dari foto profil. Reward & ranking nyambung ke statistik !vs. Contoh: !wanted @user"""
     target = user or ctx.author
     reward, is_most_wanted = compute_wanted_reward(ctx.guild.id, target.id)
+    wins, losses = get_vs_record(ctx.guild.id, target.id)
+    rank, total_participants = get_vs_rank(ctx.guild.id, target.id)
     async with ctx.typing():
         try:
             avatar_bytes = await fetch_avatar_bytes(target)
             name = normalize_font_safe(target.display_name)
-            image_buf = await asyncio.to_thread(build_wanted_poster, avatar_bytes, name, reward, is_most_wanted)
+            image_buf = await asyncio.to_thread(
+                build_wanted_poster, avatar_bytes, name, reward, is_most_wanted,
+                wins, losses, rank, total_participants,
+            )
         except Exception as e:
             await ctx.send(f"❌ Gagal bikin poster: `{e}`")
             return
