@@ -612,10 +612,10 @@ def build_vs_image(avatar1_bytes: bytes, avatar2_bytes: bytes, winner_side: str,
 
 # ====== VS BATTLE (siapa menang, reset harian) ======
 VS_CAPTIONS = [
-    (59, "Tipis banget, hampir seri!"),
+    (59, "LEGENDARY BATTLE!"),
     (69, "Lumayan sengit euy!"),
     (84, "What a battle!"),
-    (94, "LEGENDARY BATTLE!"),
+    (94, "Terbantai!"),
     (101, "One-sided banget, GG!"),
 ]
 
