@@ -1205,6 +1205,7 @@ ROASTING_LIST = [
     "Lu bukan contoh buruk. Lu contoh lengkap.",
     "Kalau ada buku '101 Kesalahan yang Harus Dihindari', foto lu ada di cover.",
     "Lu adalah studi kasus yang seharusnya tidak diulang.",
+    "Waspada Hewan buas",
     
     "Lu gak perlu di-roast. Riwayat hidup lu sudah menyediakan materinya.",
     "Gue mau nge-roast lu, tapi takut bahan bakarnya habis.",
