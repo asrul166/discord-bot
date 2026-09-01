@@ -390,14 +390,94 @@ def _draw_starburst(draw: ImageDraw.ImageDraw, cx: int, cy: int, r_outer: int, r
     draw.polygon(coords, fill=color)
 
 
+def _draw_crown(draw: ImageDraw.ImageDraw, cx: int, top_y: int, width: int, height: int, color):
+    """Gambar mahkota manual (vector), bukan emoji, biar konsisten renderin di semua environment."""
+    half_w = width // 2
+    base_y = top_y + height
+    points = [
+        (cx - half_w, base_y),
+        (cx - half_w, top_y + height * 0.45),
+        (cx - half_w * 0.5, top_y + height * 0.75),
+        (cx - half_w * 0.5, top_y),
+        (cx, top_y + height * 0.4),
+        (cx + half_w * 0.5, top_y),
+        (cx + half_w * 0.5, top_y + height * 0.75),
+        (cx + half_w, top_y + height * 0.45),
+        (cx + half_w, base_y),
+    ]
+    draw.polygon(points, fill=color)
+    draw.rectangle((cx - half_w, base_y, cx + half_w, base_y + height * 0.15), fill=color)
+
+
 def build_ship_image(avatar1_bytes: bytes, avatar2_bytes: bytes, pct: int) -> io.BytesIO:
-    """Tema 'VS Battle Card' ala fighting game: background split diagonal, avatar kotak miring, VS di tengah."""
+    """Tema gradient biru-ungu (bukan hitam-pink), avatar bulat + heart + progress bar."""
+    W, H = 1100, 520
+
+    # gradient vertikal indigo -> sky blue
+    top_color = (99, 102, 241)
+    bottom_color = (56, 189, 248)
+    bg = Image.new("RGB", (W, H))
+    for y in range(H):
+        t = y / H
+        r = int(top_color[0] + (bottom_color[0] - top_color[0]) * t)
+        g = int(top_color[1] + (bottom_color[1] - top_color[1]) * t)
+        b = int(top_color[2] + (bottom_color[2] - top_color[2]) * t)
+        ImageDraw.Draw(bg).line([(0, y), (W, y)], fill=(r, g, b))
+
+    draw = ImageDraw.Draw(bg)
+
+    avatar_size = 260
+    circle1 = _make_circle_avatar(avatar1_bytes, avatar_size)
+    circle2 = _make_circle_avatar(avatar2_bytes, avatar_size)
+    avatar_y = 70
+    # ring putih tipis di sekeliling avatar biar nyatu sama gradient
+    for cx, circ in [(70, circle1), (W - avatar_size - 70, circle2)]:
+        ring_pad = 8
+        draw.ellipse(
+            (cx - ring_pad, avatar_y - ring_pad, cx + avatar_size + ring_pad, avatar_y + avatar_size + ring_pad),
+            outline="white", width=6,
+        )
+        bg.paste(circ, (cx, avatar_y), circ)
+
+    # heart kuning keemasan di tengah (bukan pink)
+    heart_color = (255, 210, 90)
+    _draw_heart(draw, W // 2, avatar_y + avatar_size // 2 - 13, 80, heart_color)
+
+    pct_font = _load_font(46, italic=False)
+    pct_text = f"{pct}%"
+    pct_w = draw.textlength(pct_text, font=pct_font)
+    draw.text((W // 2 - pct_w // 2, avatar_y + avatar_size // 2 - 20), pct_text, font=pct_font, fill=(50, 30, 10))
+
+    # progress bar putih dengan fill kuning keemasan
+    bar_x0, bar_x1 = 100, W - 100
+    bar_y = avatar_y + avatar_size + 55
+    bar_h = 30
+    draw.rounded_rectangle((bar_x0, bar_y, bar_x1, bar_y + bar_h), radius=bar_h // 2, fill=(255, 255, 255, 120))
+    fill_width = int((bar_x1 - bar_x0) * (pct / 100))
+    if fill_width > 0:
+        draw.rounded_rectangle((bar_x0, bar_y, bar_x0 + fill_width, bar_y + bar_h), radius=bar_h // 2, fill=heart_color)
+
+    # caption dengan shadow biar kebaca di atas gradient
+    caption = get_ship_caption(pct)
+    caption_font = _load_font(32, italic=True)
+    caption_w = draw.textlength(caption, font=caption_font)
+    cx, cy = W // 2 - caption_w // 2, bar_y + bar_h + 35
+    draw.text((cx + 2, cy + 2), caption, font=caption_font, fill=(0, 0, 0))
+    draw.text((cx, cy), caption, font=caption_font, fill="white")
+
+    buf = io.BytesIO()
+    bg.save(buf, format="PNG")
+    buf.seek(0)
+    return buf
+
+
+def build_vs_image(avatar1_bytes: bytes, avatar2_bytes: bytes, winner_side: str, score: int, caption: str) -> io.BytesIO:
+    """Tema 'VS Battle Card': background split diagonal, avatar kotak miring, VS di tengah, winner di-highlight."""
     W, H = 1200, 600
 
-    # tentuin warna tema berdasarkan persentase (makin tinggi makin panas warnanya)
-    if pct >= 70:
+    if score >= 85:
         color_left, color_right = (200, 40, 60), (230, 120, 30)
-    elif pct >= 40:
+    elif score >= 70:
         color_left, color_right = (60, 70, 190), (150, 60, 190)
     else:
         color_left, color_right = (50, 60, 70), (80, 90, 100)
@@ -405,22 +485,26 @@ def build_ship_image(avatar1_bytes: bytes, avatar2_bytes: bytes, pct: int) -> io
     bg = Image.new("RGB", (W, H), (15, 15, 20))
     draw = ImageDraw.Draw(bg)
 
-    # background split diagonal 2 warna
     draw.polygon([(0, 0), (W // 2 + 100, 0), (W // 2 - 100, H), (0, H)], fill=color_left)
     draw.polygon([(W // 2 + 100, 0), (W, 0), (W, H), (W // 2 - 100, H)], fill=color_right)
-
-    # garis pembatas diagonal putih tipis
     draw.line([(W // 2 + 100, 0), (W // 2 - 100, H)], fill=(255, 255, 255), width=6)
 
-    # avatar kotak, dirotasi berlawanan arah biar dinamis
     avatar_size = 260
-    card1 = _make_square_avatar(avatar1_bytes, avatar_size, 8, (255, 255, 255))
-    card2 = _make_square_avatar(avatar2_bytes, avatar_size, -8, (255, 255, 255))
+    gold = (255, 210, 40)
+    grey = (140, 140, 140)
+    border1 = gold if winner_side == "left" else grey
+    border2 = gold if winner_side == "right" else grey
+
+    card1 = _make_square_avatar(avatar1_bytes, avatar_size, 8, border1)
+    card2 = _make_square_avatar(avatar2_bytes, avatar_size, -8, border2)
     avatar_y = 90
     bg.paste(card1, (70, avatar_y), card1)
     bg.paste(card2, (W - card2.width - 70, avatar_y), card2)
 
-    # teks "VS" besar di tengah atas
+    # mahkota di atas pemenang (digambar manual, bukan emoji)
+    crown_x = 70 + avatar_size // 2 if winner_side == "left" else W - 70 - avatar_size // 2
+    _draw_crown(draw, crown_x, avatar_y - 55, 70, 45, gold)
+
     vs_font = _load_font(70, italic=False)
     vs_text = "VS"
     vs_w = draw.textlength(vs_text, font=vs_font)
@@ -430,24 +514,20 @@ def build_ship_image(avatar1_bytes: bytes, avatar2_bytes: bytes, pct: int) -> io
             draw.text((W // 2 - vs_w // 2 + dx, vs_y + dy), vs_text, font=vs_font, fill="black")
     draw.text((W // 2 - vs_w // 2, vs_y), vs_text, font=vs_font, fill="white")
 
-    # starburst + persentase di tengah bawah
     star_cy = avatar_y + avatar_size + 90
-    star_color = (255, 210, 40)
-    _draw_starburst(draw, W // 2, star_cy, 110, 78, 10, star_color)
+    _draw_starburst(draw, W // 2, star_cy, 110, 78, 10, gold)
 
     pct_font = _load_font(56, italic=False)
-    pct_text = f"{pct}%"
+    pct_text = f"{score}%"
     pct_w = draw.textlength(pct_text, font=pct_font)
     draw.text((W // 2 - pct_w // 2, star_cy - 32), pct_text, font=pct_font, fill=(30, 20, 10))
 
-    # caption/badge di paling bawah
-    caption = get_ship_caption(pct)
     caption_font = _load_font(32, italic=True)
     caption_w = draw.textlength(caption, font=caption_font)
     badge_y = star_cy + 100
     draw.rounded_rectangle(
         (W // 2 - caption_w // 2 - 30, badge_y - 14, W // 2 + caption_w // 2 + 30, badge_y + 46),
-        radius=30, fill=(0, 0, 0, 160),
+        radius=30, fill=(0, 0, 0),
     )
     draw.text((W // 2 - caption_w // 2, badge_y), caption, font=caption_font, fill="white")
 
@@ -455,6 +535,37 @@ def build_ship_image(avatar1_bytes: bytes, avatar2_bytes: bytes, pct: int) -> io
     bg.save(buf, format="PNG")
     buf.seek(0)
     return buf
+
+
+# ====== VS BATTLE (siapa menang, reset harian) ======
+VS_CAPTIONS = [
+    (59, "Tipis banget, hampir seri!"),
+    (69, "Lumayan sengit euy!"),
+    (84, "What a battle!"),
+    (94, "LEGENDARY BATTLE!"),
+    (101, "One-sided banget, GG!"),
+]
+
+
+def get_vs_caption(score: int) -> str:
+    for threshold, caption in VS_CAPTIONS:
+        if score <= threshold:
+            return caption
+    return VS_CAPTIONS[-1][1]
+
+
+def compute_vs_result(id1: int, id2: int, guild_id: int):
+    """Konsisten per hari (WIB) per pasangan per server. Return (winner_is_id1, score)."""
+    today = get_wib_today()
+    sorted_ids = sorted([id1, id2])
+    combined = f"{sorted_ids[0]}-{sorted_ids[1]}::{guild_id}::{today}"
+    digest = hashlib.md5(combined.encode()).hexdigest()
+    num = int(digest, 16)
+
+    winner_is_first_sorted = (num % 2 == 0)
+    winner_id = sorted_ids[0] if winner_is_first_sorted else sorted_ids[1]
+    score = 50 + (num % 51)  # 50-100
+    return winner_id == id1, score
 
 
 # ====== RATE ======
@@ -1638,6 +1749,37 @@ async def resetship(ctx):
     new_salt = uuid.uuid4().hex
     set_guild_config(ctx.guild.id, ship_salt=new_salt)
     await ctx.send("🔄 Semua hasil ship di server ini udah di-reset! Coba `!ship` lagi buat hasil baru.")
+
+
+@bot.command(name="vs")
+async def vs_command(ctx, user1: discord.Member, user2: discord.Member = None):
+    """Battle 2 orang, ada pemenangnya, reset tiap hari. Contoh: !vs @user (kamu vs dia), atau !vs @a @b"""
+    if user2 is None:
+        user2 = user1
+        user1 = ctx.author
+
+    if user1.id == user2.id:
+        await ctx.send("❌ Gak bisa battle sama diri sendiri, twin.")
+        return
+
+    user1_wins, score = compute_vs_result(user1.id, user2.id, ctx.guild.id)
+    winner = user1 if user1_wins else user2
+    winner_side = "left" if user1_wins else "right"
+    caption = get_vs_caption(score)
+
+    async with ctx.typing():
+        try:
+            avatar1 = await fetch_avatar_bytes(user1)
+            avatar2 = await fetch_avatar_bytes(user2)
+            image_buf = await asyncio.to_thread(build_vs_image, avatar1, avatar2, winner_side, score, caption)
+        except Exception as e:
+            await ctx.send(f"❌ Gagal bikin battle: `{e}`")
+            return
+
+    await ctx.send(
+        content=f"⚔️ **{user1.display_name}** VS **{user2.display_name}**\n🏆 Pemenang: **{winner.display_name}** ({score}%)",
+        file=discord.File(image_buf, filename="vs.png"),
+    )
 
 
 @bot.command()
