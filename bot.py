@@ -612,10 +612,10 @@ def build_vs_image(avatar1_bytes: bytes, avatar2_bytes: bytes, winner_side: str,
 
 # ====== VS BATTLE (siapa menang, reset harian) ======
 VS_CAPTIONS = [
-    (59, "LEGENDARY BATTLE!"),
+    (59, "Tipis banget, hampir seri!"),
     (69, "Lumayan sengit euy!"),
     (84, "What a battle!"),
-    (94, "Terbantai!"),
+    (94, "LEGENDARY BATTLE!"),
     (101, "One-sided banget, GG!"),
 ]
 
@@ -1221,10 +1221,8 @@ ROASTING_LIST = [
 
 
 def get_roast(target_id: int) -> str:
-    """Random tapi dibikin agak konsisten per hari biar gak spam re-roll."""
-    today = get_wib_today()
-    digest = hashlib.md5(f"{target_id}::roast::{today}".encode()).hexdigest()
-    return ROASTING_LIST[int(digest, 16) % len(ROASTING_LIST)]
+    """Random tiap kali dipanggil, gak konsisten per hari lagi (reset tiap command dijalankan)."""
+    return random.choice(ROASTING_LIST)
 
 
 # ====== NIKAH (surat nikah absurd) ======
