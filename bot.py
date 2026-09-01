@@ -612,10 +612,10 @@ def build_vs_image(avatar1_bytes: bytes, avatar2_bytes: bytes, winner_side: str,
 
 # ====== VS BATTLE (siapa menang, reset harian) ======
 VS_CAPTIONS = [
-    (59, "LEGENDARY BATTLE!"),
+    (59, "Tipis banget, hampir seri!"),
     (69, "Lumayan sengit euy!"),
     (84, "What a battle!"),
-    (94, "Terbantai!"),
+    (94, "LEGENDARY BATTLE!"),
     (101, "One-sided banget, GG!"),
 ]
 
@@ -795,7 +795,43 @@ def get_iq_comment(score: int) -> str:
 
 
 # ====== WANTED POSTER ======
-def build_wanted_poster(avatar_bytes: bytes, name: str) -> io.BytesIO:
+WANTED_MAX_REWARD = 2_500_000
+WANTED_MIN_REWARD = 500
+
+# tiap tier: (min_wins, reward_low, reward_high) -> makin banyak menang !vs, makin gede rentang reward-nya
+WANTED_REWARD_TIERS = [
+    (0, 500, 5_000),
+    (1, 10_000, 50_000),
+    (3, 100_000, 500_000),
+    (6, 750_000, 1_500_000),
+    (10, 2_000_000, WANTED_MAX_REWARD),
+]
+
+
+def compute_wanted_reward(guild_id: int, user_id: int) -> tuple:
+    """Reward !wanted nyambung ke jumlah menang !vs. Return (reward, is_most_wanted).
+    is_most_wanted True kalau user ini top 1 leaderboard vs server (reward otomatis mentok 2.5M)."""
+    cfg = get_guild_config(guild_id) or {}
+    stats = cfg.get("vs_stats", {})
+    wins = stats.get(str(user_id), 0)
+
+    leaderboard = get_vs_leaderboard(guild_id, limit=1)
+    is_most_wanted = bool(leaderboard) and leaderboard[0][0] == user_id and leaderboard[0][1] > 0
+
+    if is_most_wanted:
+        return WANTED_MAX_REWARD, True
+
+    low, high = WANTED_REWARD_TIERS[0][1], WANTED_REWARD_TIERS[0][2]
+    for min_wins, tier_low, tier_high in WANTED_REWARD_TIERS:
+        if wins >= min_wins:
+            low, high = tier_low, tier_high
+    reward = random.randint(low, high)
+    # dibulatin ke ratusan biar rapi diliat
+    reward = (reward // 100) * 100
+    return max(reward, WANTED_MIN_REWARD), False
+
+
+def build_wanted_poster(avatar_bytes: bytes, name: str, reward: int, is_most_wanted: bool = False) -> io.BytesIO:
     W, H = 700, 900
     sepia_bg = (222, 197, 145)
     border_color = (60, 40, 20)
@@ -813,7 +849,7 @@ def build_wanted_poster(avatar_bytes: bytes, name: str) -> io.BytesIO:
     draw.text(((W - title_w) // 2, 50), title_text, font=title_font, fill=border_color)
 
     sub_font = _load_font(28, italic=True)
-    sub_text = "DEAD OR ALIVE"
+    sub_text = "MOST WANTED IN TOWN" if is_most_wanted else "DEAD OR ALIVE"
     sub_w = draw.textlength(sub_text, font=sub_font)
     draw.text(((W - sub_w) // 2, 155), sub_text, font=sub_font, fill=border_color)
 
@@ -825,9 +861,11 @@ def build_wanted_poster(avatar_bytes: bytes, name: str) -> io.BytesIO:
     avatar_x = (W - avatar_size) // 2
     avatar_y = 210
     bg.paste(avatar_sepia, (avatar_x, avatar_y))
+    frame_color = (200, 150, 30) if is_most_wanted else border_color
+    frame_width = 8 if is_most_wanted else 4
     draw.rectangle(
         (avatar_x - 4, avatar_y - 4, avatar_x + avatar_size + 4, avatar_y + avatar_size + 4),
-        outline=border_color, width=4,
+        outline=frame_color, width=frame_width,
     )
 
     name_font = _load_font(46, italic=False)
@@ -835,11 +873,11 @@ def build_wanted_poster(avatar_bytes: bytes, name: str) -> io.BytesIO:
     name_y = avatar_y + avatar_size + 30
     draw.text(((W - name_w) // 2, name_y), name.upper(), font=name_font, fill=border_color)
 
-    reward = random.choice([500, 750, 1000, 2500, 5000, 10000, 50000, 100000, 500000, 1000000, 2500000])
     reward_font = _load_font(34, italic=False)
+    reward_color = (150, 100, 10) if is_most_wanted else border_color
     reward_text = f"REWARD: Rp {reward:,}".replace(",", ".")
     reward_w = draw.textlength(reward_text, font=reward_font)
-    draw.text(((W - reward_w) // 2, name_y + 65), reward_text, font=reward_font, fill=border_color)
+    draw.text(((W - reward_w) // 2, name_y + 65), reward_text, font=reward_font, fill=reward_color)
 
     charge_font = _load_font(20, italic=True)
     charges = random.choice([
@@ -1977,17 +2015,19 @@ async def iq(ctx, user: discord.Member = None):
 
 @bot.command()
 async def wanted(ctx, user: discord.Member = None):
-    """Bikin poster buronan ala koboi jadul dari foto profil. Contoh: !wanted @user"""
+    """Bikin poster buronan ala koboi jadul dari foto profil. Reward nyambung ke jumlah menang !vs. Contoh: !wanted @user"""
     target = user or ctx.author
+    reward, is_most_wanted = compute_wanted_reward(ctx.guild.id, target.id)
     async with ctx.typing():
         try:
             avatar_bytes = await fetch_avatar_bytes(target)
             name = normalize_font_safe(target.display_name)
-            image_buf = await asyncio.to_thread(build_wanted_poster, avatar_bytes, name)
+            image_buf = await asyncio.to_thread(build_wanted_poster, avatar_bytes, name, reward, is_most_wanted)
         except Exception as e:
             await ctx.send(f"❌ Gagal bikin poster: `{e}`")
             return
-    await ctx.send(file=discord.File(image_buf, filename="wanted.png"))
+    caption = "🌟 **MOST WANTED** — juara bertahan leaderboard `!vs`!" if is_most_wanted else None
+    await ctx.send(content=caption, file=discord.File(image_buf, filename="wanted.png"))
 
 
 @bot.command()
@@ -2113,7 +2153,7 @@ async def remindme(ctx, durasi: str, *, pesan: str = "Waktunya!"):
     await ctx.send(f"⏰ Oke {ctx.author.display_name}, aku ingetin **{pesan}** dalam **{durasi}** lagi.")
 
 
-@bot.command(name="sukihelp")
+@bot.command(name="help")
 async def help_command(ctx):
     """Nunjukin semua fitur/command yang ada."""
     embed = discord.Embed(
@@ -2132,7 +2172,7 @@ async def help_command(ctx):
             "`!nasib` — Ramalan ngaco harian\n"
             "`!jodoh` — Jodoh random dari member server, ganti tiap hari\n"
             "`!iq @user` (alias `!kentang`) — Skor IQ ngaco\n"
-            "`!wanted @user` — Poster buronan koboi, reward sampai Rp 2.500.000\n"
+            "`!wanted @user` — Poster buronan koboi, reward naik sesuai jumlah menang !vs (maks Rp 2.500.000)\n"
             "`!roasting @user` — Roasting receh\n"
             "`!nikah @a @b` — Surat nikah absurd\n"
             "`!fbi @user` — FBI OPEN UP!\n"
