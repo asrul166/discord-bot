@@ -517,10 +517,10 @@ def build_vs_image(avatar1_bytes: bytes, avatar2_bytes: bytes, winner_side: str,
     star_cy = avatar_y + avatar_size + 90
     _draw_starburst(draw, W // 2, star_cy, 110, 78, 10, gold)
 
-    pct_font = _load_font(56, italic=False)
-    pct_text = f"{score}%"
-    pct_w = draw.textlength(pct_text, font=pct_font)
-    draw.text((W // 2 - pct_w // 2, star_cy - 32), pct_text, font=pct_font, fill=(30, 20, 10))
+    ko_font = _load_font(48, italic=False)
+    ko_text = "K.O.!"
+    ko_w = draw.textlength(ko_text, font=ko_font)
+    draw.text((W // 2 - ko_w // 2, star_cy - 28), ko_text, font=ko_font, fill=(30, 20, 10))
 
     caption_font = _load_font(32, italic=True)
     caption_w = draw.textlength(caption, font=caption_font)
@@ -1538,7 +1538,7 @@ async def on_message(message: discord.Message):
             fixed_links = "\n".join(fix_tiktok_link(u) for u in tiktok_urls)
             try:
                 await message.channel.send(
-                    f"🔗 Fixed embed dari **{message.author.display_name}**:\n{fixed_links}"
+                    f"{message.author.display_name}\n{fixed_links}"
                 )
                 await message.edit(suppress=True)
             except discord.HTTPException:
@@ -1777,7 +1777,7 @@ async def vs_command(ctx, user1: discord.Member, user2: discord.Member = None):
             return
 
     await ctx.send(
-        content=f"⚔️ **{user1.display_name}** VS **{user2.display_name}**\n🏆 Pemenang: **{winner.display_name}** ({score}%)",
+        content=f"⚔️ **{user1.display_name}** VS **{user2.display_name}**\n🏆 Pemenang: **{winner.display_name}**",
         file=discord.File(image_buf, filename="vs.png"),
     )
 
