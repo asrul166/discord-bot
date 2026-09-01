@@ -612,10 +612,11 @@ def build_vs_image(avatar1_bytes: bytes, avatar2_bytes: bytes, winner_side: str,
 
 # ====== VS BATTLE (siapa menang, reset harian) ======
 VS_CAPTIONS = [
-    (59, "Tipis banget, hampir seri!"),
+    (30, "GG!"),
+    (59, "LEGENDARY BATTLE!"),
     (69, "Lumayan sengit euy!"),
     (84, "What a battle!"),
-    (94, "LEGENDARY BATTLE!"),
+    (94, "Terbantai!"),
     (101, "One-sided banget, GG!"),
 ]
 
@@ -649,11 +650,29 @@ def compute_vs_result(id1: int, id2: int, guild_id: int):
     return winner_id == id1, score
 
 
+def _get_vs_record(cfg: dict, user_id: int) -> tuple:
+    """Ambil (wins, losses) user dari config. Support format lama (cuma int = wins) buat backward-compat."""
+    stats = cfg.get("vs_stats", {})
+    entry = stats.get(str(user_id))
+    if entry is None:
+        return 0, 0
+    if isinstance(entry, dict):
+        return entry.get("wins", 0), entry.get("losses", 0)
+    return entry, 0  # format lama: cuma nyimpen jumlah menang
+
+
+def get_vs_record(guild_id: int, user_id: int) -> tuple:
+    """Return (wins, losses) user di server ini."""
+    cfg = get_guild_config(guild_id) or {}
+    return _get_vs_record(cfg, user_id)
+
+
 def record_vs_win(guild_id: int, id1: int, id2: int, winner_id: int) -> bool:
-    """Tambah 1 kemenangan buat winner_id, TAPI cuma sekali per pasangan per window 5 menit.
-    Return True kalau kemenangan ini beneran dicatat, False kalau udah pernah (anti-farming spam !vs)."""
+    """Tambah 1 menang buat pemenang & 1 kalah buat yang kalah, TAPI cuma sekali per pasangan per window 5 menit.
+    Return True kalau beneran dicatat, False kalau udah pernah (anti-farming spam !vs)."""
     period = get_vs_period()
     pair_key = "-".join(str(x) for x in sorted([id1, id2]))
+    loser_id = id2 if winner_id == id1 else id1
 
     cfg = get_guild_config(guild_id) or {}
     recorded = dict(cfg.get("vs_recorded", {}))
@@ -662,8 +681,10 @@ def record_vs_win(guild_id: int, id1: int, id2: int, winner_id: int) -> bool:
         return False  # pasangan ini udah battle & dicatat di window sekarang, skip biar gak numpuk
 
     stats = dict(cfg.get("vs_stats", {}))
-    key = str(winner_id)
-    stats[key] = stats.get(key, 0) + 1
+    winner_wins, winner_losses = _get_vs_record(cfg, winner_id)
+    loser_wins, loser_losses = _get_vs_record(cfg, loser_id)
+    stats[str(winner_id)] = {"wins": winner_wins + 1, "losses": winner_losses}
+    stats[str(loser_id)] = {"wins": loser_wins, "losses": loser_losses + 1}
     recorded[pair_key] = period
 
     set_guild_config(guild_id, vs_stats=stats, vs_recorded=recorded)
@@ -671,11 +692,15 @@ def record_vs_win(guild_id: int, id1: int, id2: int, winner_id: int) -> bool:
 
 
 def get_vs_leaderboard(guild_id: int, limit: int = 10):
-    """Return list (user_id, wins) urut dari yang paling banyak menang."""
+    """Return list (user_id, net_score, wins, losses) urut dari net score (wins - losses) tertinggi."""
     cfg = get_guild_config(guild_id) or {}
     stats = cfg.get("vs_stats", {})
-    ranked = sorted(stats.items(), key=lambda item: item[1], reverse=True)
-    return [(int(uid), wins) for uid, wins in ranked[:limit]]
+    rows = []
+    for uid, _ in stats.items():
+        wins, losses = _get_vs_record(cfg, int(uid))
+        rows.append((int(uid), wins - losses, wins, losses))
+    rows.sort(key=lambda row: row[1], reverse=True)
+    return rows[:limit]
 
 
 def is_big_match(guild_id: int, id1: int, id2: int) -> bool:
@@ -797,38 +822,27 @@ def get_iq_comment(score: int) -> str:
 # ====== WANTED POSTER ======
 WANTED_MAX_REWARD = 2_500_000
 WANTED_MIN_REWARD = 500
-
-# tiap tier: (min_wins, reward_low, reward_high) -> makin banyak menang !vs, makin gede rentang reward-nya
-WANTED_REWARD_TIERS = [
-    (0, 500, 5_000),
-    (1, 10_000, 50_000),
-    (3, 100_000, 500_000),
-    (6, 750_000, 1_500_000),
-    (10, 2_000_000, WANTED_MAX_REWARD),
-]
+WANTED_NET_SCORE_CAP = 20  # net menang (wins - losses) buat capai reward maksimal
 
 
 def compute_wanted_reward(guild_id: int, user_id: int) -> tuple:
-    """Reward !wanted nyambung ke jumlah menang !vs. Return (reward, is_most_wanted).
-    is_most_wanted True kalau user ini top 1 leaderboard vs server (reward otomatis mentok 2.5M)."""
-    cfg = get_guild_config(guild_id) or {}
-    stats = cfg.get("vs_stats", {})
-    wins = stats.get(str(user_id), 0)
+    """Reward !wanted nyambung ke net score (wins - losses) di !vs. Return (reward, is_most_wanted).
+    Deterministik dari catatan menang/kalah -> gak berubah kalau di-spam !wanted berkali-kali (no gacha),
+    reward cuma naik kalau menang !vs lagi, dan TURUN kalau kalah !vs."""
+    wins, losses = get_vs_record(guild_id, user_id)
+    net_score = wins - losses
+    net_clamped = max(0, min(net_score, WANTED_NET_SCORE_CAP))
+
+    span = WANTED_MAX_REWARD - WANTED_MIN_REWARD
+    reward = WANTED_MIN_REWARD + int(span * (net_clamped / WANTED_NET_SCORE_CAP))
+    reward = (reward // 100) * 100  # dibulatin ke ratusan biar rapi diliat
 
     leaderboard = get_vs_leaderboard(guild_id, limit=1)
     is_most_wanted = bool(leaderboard) and leaderboard[0][0] == user_id and leaderboard[0][1] > 0
-
     if is_most_wanted:
-        return WANTED_MAX_REWARD, True
+        reward = WANTED_MAX_REWARD
 
-    low, high = WANTED_REWARD_TIERS[0][1], WANTED_REWARD_TIERS[0][2]
-    for min_wins, tier_low, tier_high in WANTED_REWARD_TIERS:
-        if wins >= min_wins:
-            low, high = tier_low, tier_high
-    reward = random.randint(low, high)
-    # dibulatin ke ratusan biar rapi diliat
-    reward = (reward // 100) * 100
-    return max(reward, WANTED_MIN_REWARD), False
+    return max(reward, WANTED_MIN_REWARD), is_most_wanted
 
 
 def build_wanted_poster(avatar_bytes: bytes, name: str, reward: int, is_most_wanted: bool = False) -> io.BytesIO:
@@ -1553,7 +1567,7 @@ def set_guild_config(guild_id: int, **kwargs):
             "sotd_channel_id": None,
             "sotd_time": None,  # format "HH:MM" (WIB)
             "sotd_last_posted_date": None,
-            "vs_stats": {},  # {user_id_str: jumlah_menang}, dipakai buat leaderboard !vsstats
+            "vs_stats": {},  # {user_id_str: {"wins": int, "losses": int}}, dipakai buat leaderboard & bounty !wanted
             "vs_recorded": {},  # {"id1-id2": period_terakhir_dicatat}, anti-farming spam !vs
         }
     state[key].update(kwargs)
@@ -1956,11 +1970,11 @@ async def vsstats_command(ctx):
 
     medals = ["🥇", "🥈", "🥉"]
     lines = []
-    for i, (user_id, wins) in enumerate(leaderboard):
+    for i, (user_id, net_score, wins, losses) in enumerate(leaderboard):
         member = ctx.guild.get_member(user_id)
         name = member.display_name if member else f"<@{user_id}>"
         rank = medals[i] if i < len(medals) else f"#{i + 1}"
-        lines.append(f"{rank} **{name}** — {wins} menang")
+        lines.append(f"{rank} **{name}** — net {net_score:+d} ({wins}W-{losses}L)")
 
     embed = discord.Embed(
         title="⚔️ VS Leaderboard",
@@ -1968,7 +1982,7 @@ async def vsstats_command(ctx):
         color=discord.Color.gold(),
     )
     if len(leaderboard) >= 2:
-        embed.set_footer(text="Top 1 vs Top 2 = BIG MATCH kalau ketemu di !vs 🔥")
+        embed.set_footer(text="Top 1 vs Top 2 = BIG MATCH 🔥 | Net score juga nentuin bounty !wanted")
     await ctx.send(embed=embed)
 
 
@@ -2172,7 +2186,7 @@ async def help_command(ctx):
             "`!nasib` — Ramalan ngaco harian\n"
             "`!jodoh` — Jodoh random dari member server, ganti tiap hari\n"
             "`!iq @user` (alias `!kentang`) — Skor IQ ngaco\n"
-            "`!wanted @user` — Poster buronan koboi, reward naik sesuai jumlah menang !vs (maks Rp 2.500.000)\n"
+            "`!wanted @user` — Poster buronan koboi, reward naik/turun sesuai net menang !vs (maks Rp 2.500.000)\n"
             "`!roasting @user` — Roasting receh\n"
             "`!nikah @a @b` — Surat nikah absurd\n"
             "`!fbi @user` — FBI OPEN UP!\n"
