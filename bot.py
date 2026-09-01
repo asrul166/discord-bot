@@ -554,11 +554,19 @@ def get_vs_caption(score: int) -> str:
     return VS_CAPTIONS[-1][1]
 
 
+VS_RESET_SECONDS = 5 * 60  # reset tiap 5 menit
+
+
+def get_vs_period() -> int:
+    """Bucket waktu 5 menitan, dipakai biar hasil !vs konsisten dalam 1 window lalu ganti tiap 5 menit."""
+    return int(time.time() // VS_RESET_SECONDS)
+
+
 def compute_vs_result(id1: int, id2: int, guild_id: int):
-    """Konsisten per hari (WIB) per pasangan per server. Return (winner_is_id1, score)."""
-    today = get_wib_today()
+    """Konsisten per window 5 menit per pasangan per server. Return (winner_is_id1, score)."""
+    period = get_vs_period()
     sorted_ids = sorted([id1, id2])
-    combined = f"{sorted_ids[0]}-{sorted_ids[1]}::{guild_id}::{today}"
+    combined = f"{sorted_ids[0]}-{sorted_ids[1]}::{guild_id}::{period}"
     digest = hashlib.md5(combined.encode()).hexdigest()
     num = int(digest, 16)
 
@@ -716,7 +724,7 @@ def build_wanted_poster(avatar_bytes: bytes, name: str) -> io.BytesIO:
     name_y = avatar_y + avatar_size + 30
     draw.text(((W - name_w) // 2, name_y), name.upper(), font=name_font, fill=border_color)
 
-    reward = random.choice([500, 750, 1000, 2500, 5000, 10000, 50000, 100000, 999999])
+    reward = random.choice([500, 750, 1000, 2500, 5000, 10000, 50000, 100000, 500000, 1000000, 2500000])
     reward_font = _load_font(34, italic=False)
     reward_text = f"REWARD: Rp {reward:,}".replace(",", ".")
     reward_w = draw.textlength(reward_text, font=reward_font)
@@ -1299,7 +1307,7 @@ intents = discord.Intents.default()
 intents.message_content = True
 intents.members = True
 
-bot = commands.Bot(command_prefix="!", intents=intents)
+bot = commands.Bot(command_prefix="!", intents=intents, help_command=None)
 
 
 # ====== STATE HELPERS ======
@@ -1753,7 +1761,7 @@ async def resetship(ctx):
 
 @bot.command(name="vs")
 async def vs_command(ctx, user1: discord.Member, user2: discord.Member = None):
-    """Battle 2 orang, ada pemenangnya, reset tiap hari. Contoh: !vs @user (kamu vs dia), atau !vs @a @b"""
+    """Battle 2 orang, ada pemenangnya, hasil reset tiap 5 menit. Contoh: !vs @user (kamu vs dia), atau !vs @a @b"""
     if user2 is None:
         user2 = user1
         user1 = ctx.author
@@ -1959,6 +1967,63 @@ async def remindme(ctx, durasi: str, *, pesan: str = "Waktunya!"):
     remind_at = time.time() + seconds
     add_reminder(ctx.author.id, ctx.channel.id, remind_at, pesan)
     await ctx.send(f"⏰ Oke {ctx.author.display_name}, aku ingetin **{pesan}** dalam **{durasi}** lagi.")
+
+
+@bot.command(name="help")
+async def help_command(ctx):
+    """Nunjukin semua fitur/command yang ada."""
+    embed = discord.Embed(
+        title="📖 Daftar Command",
+        description="Prefix: `!`",
+        color=discord.Color.blurple(),
+    )
+
+    embed.add_field(
+        name="🎉 Fun & Social",
+        value=(
+            "`!vs @user` — Battle 2 orang, hasil reset tiap 5 menit\n"
+            "`!ship @a @b` — Ship 2 orang, dapet persentase jodoh\n"
+            "`!rate @user [kategori]` — Kasih skor random\n"
+            "`!nasib` — Ramalan ngaco harian\n"
+            "`!jodoh` — Jodoh random dari member server, ganti tiap hari\n"
+            "`!iq @user` (alias `!kentang`) — Skor IQ ngaco\n"
+            "`!wanted @user` — Poster buronan koboi, reward sampai Rp 2.500.000\n"
+            "`!roasting @user` — Roasting receh\n"
+            "`!nikah @a @b` — Surat nikah absurd\n"
+            "`!fbi @user` — FBI OPEN UP!\n"
+            "`!fanfic @a @b` — Judul fanfic absurd\n"
+            "`!fakta @user` — Fakta ngaco receh"
+        ),
+        inline=False,
+    )
+
+    embed.add_field(
+        name="🛠️ Utility",
+        value=(
+            "`!quote [teks | Nama]` — Bikin gambar quote (bisa reply pesan)\n"
+            "`!remindme <durasi> <pesan>` — Reminder personal (contoh: `30m`, `2h`, `1d`)\n"
+            "`!sotdnow` — Post Song of the Day sekarang\n"
+            "`!trapstatus` — Cek status trap channel\n"
+            "`!ping` — Cek bot masih hidup"
+        ),
+        inline=False,
+    )
+
+    embed.add_field(
+        name="🔒 Admin (butuh Manage Server)",
+        value=(
+            "`!settrap [#channel]` — Set trap channel buat akun kehack\n"
+            "`!setlogchannel [#channel]` — Set channel log trap\n"
+            "`!mediahelper on/off` — Auto-embed fixer TikTok/IG/FB\n"
+            "`!antiphishing on/off` — Deteksi link phishing otomatis\n"
+            "`!resetship` — Reset semua hasil !ship di server\n"
+            "`!setsotd #channel HH:MM` — Set jadwal auto-post Song of the Day"
+        ),
+        inline=False,
+    )
+
+    embed.set_footer(text="Tips: banyak command bisa dipakai tanpa mention user (otomatis pakai diri sendiri).")
+    await ctx.send(embed=embed)
 
 
 @bot.command()
