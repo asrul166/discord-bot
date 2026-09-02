@@ -751,7 +751,7 @@ def get_rate_comment(score: int) -> str:
 def get_wib_today() -> str:
     """Tanggal hari ini di WIB (UTC+7), dipakai buat semua fitur yang reset harian.
     Biar hari ganti PAS jam 00:00 WIB, bukan ikut jam server (UTC)."""
-    now_wib = datetime.datetime.utcnow() + datetime.timedelta(hours=7)
+    now_wib = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=7)
     return now_wib.date().isoformat()
 
 
@@ -1496,7 +1496,7 @@ def build_sotd_embed(track: dict) -> discord.Embed:
 
 @tasks.loop(seconds=60)
 async def sotd_task():
-    now_wib = datetime.datetime.utcnow() + datetime.timedelta(hours=7)
+    now_wib = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=7)
     current_hm = now_wib.strftime("%H:%M")
     today_str = now_wib.date().isoformat()
 
@@ -1986,8 +1986,7 @@ async def antiphishing(ctx, mode: str = None):
 
 @bot.hybrid_command()
 async def quote(ctx, *, text: str = None):
-    """Bikin gambar quote. Reply ke pesan orang + ketik !quote (auto ambil teks & foto profil),
-    atau manual: !quote teks quote nya | Nama"""
+    """Bikin gambar quote. Reply pesan + !quote, atau manual: !quote teks | Nama"""
     target_user = None
     quote_text = None
 
@@ -2082,7 +2081,7 @@ async def resetship(ctx):
 
 @bot.hybrid_command(name="vs")
 async def vs_command(ctx, user1: discord.Member, user2: discord.Member = None):
-    """Battle 2 orang, ada pemenangnya, hasil reset tiap 5 menit. Contoh: !vs @user (kamu vs dia), atau !vs @a @b"""
+    """Battle 2 orang, ada pemenangnya, reset tiap 5 menit."""
     if user2 is None:
         user2 = user1
         user1 = ctx.author
@@ -2185,7 +2184,7 @@ async def iq(ctx, user: discord.Member = None):
 
 @bot.hybrid_command()
 async def wanted(ctx, user: discord.Member = None):
-    """Bikin poster buronan ala koboi jadul dari foto profil. Reward & ranking nyambung ke statistik !vs. Contoh: !wanted @user"""
+    """Poster buronan koboi, reward & ranking nyambung ke statistik !vs."""
     target = user or ctx.author
     reward, is_most_wanted = compute_wanted_reward(ctx.guild.id, target.id)
     wins, losses = get_vs_record(ctx.guild.id, target.id)
@@ -2330,8 +2329,7 @@ async def remindme(ctx, durasi: str, *, pesan: str = "Waktunya!"):
 
 @bot.hybrid_command()
 async def afk(ctx, *, reason: str = "AFK"):
-    """Set status AFK. Auto ke-clear pas kamu ngetik lagi, dan auto notify orang yang mention/reply ke kamu.
-    Contoh: !afk lagi tidur"""
+    """Set status AFK, auto-clear & auto-notify pas ada yang mention/reply ke kamu."""
     set_afk(ctx.guild.id, ctx.author.id, reason)
     await ctx.send(f"💤 Oke {ctx.author.display_name}, status kamu sekarang AFK: **{reason}**")
 
