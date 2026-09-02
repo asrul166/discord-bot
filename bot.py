@@ -1553,7 +1553,7 @@ def save_state(state):
         json.dump(state, f)
 
 
-state = load_state()  # key: str(guild_id) -> dict, kecuali "__reminders__" -> list reminder
+state = load_state()  # key: str(guild_id) -> dict, kecuali "__reminders__" -> list, "__afk__" -> dict
 
 
 def get_reminders() -> list:
@@ -1575,6 +1575,55 @@ def add_reminder(user_id: int, channel_id: int, remind_at: float, message: str):
         "message": message,
     })
     save_reminders(reminders)
+
+
+# ====== AFK ======
+def _afk_key(guild_id: int, user_id: int) -> str:
+    return f"{guild_id}:{user_id}"
+
+
+def get_afk_data() -> dict:
+    return state.get("__afk__", {})
+
+
+def save_afk_data(data: dict):
+    state["__afk__"] = data
+    save_state(state)
+
+
+def set_afk(guild_id: int, user_id: int, reason: str):
+    data = get_afk_data()
+    data[_afk_key(guild_id, user_id)] = {"reason": reason, "since": time.time()}
+    save_afk_data(data)
+
+
+def get_afk(guild_id: int, user_id: int):
+    return get_afk_data().get(_afk_key(guild_id, user_id))
+
+
+def clear_afk(guild_id: int, user_id: int):
+    data = get_afk_data()
+    key = _afk_key(guild_id, user_id)
+    if key in data:
+        entry = data.pop(key)
+        save_afk_data(data)
+        return entry
+    return None
+
+
+def format_relative_time(since_ts: float) -> str:
+    """Format durasi jadi teks relatif ala 'X menit lalu', 'X jam lalu', dst."""
+    diff = int(time.time() - since_ts)
+    if diff < 60:
+        return "baru aja"
+    minutes = diff // 60
+    if minutes < 60:
+        return f"{minutes} menit lalu"
+    hours = minutes // 60
+    if hours < 24:
+        return f"{hours} jam lalu"
+    days = hours // 24
+    return f"{days} hari lalu"
 
 
 DURATION_REGEX = re.compile(r"^(\d+)([smhd])$")
@@ -1703,6 +1752,40 @@ async def on_message(message: discord.Message):
         return
 
     cfg = get_guild_config(message.guild.id) or {}
+
+    # ====== AFK: balik lagi ngetik -> auto clear status AFK ======
+    own_afk = get_afk(message.guild.id, message.author.id)
+    if own_afk:
+        clear_afk(message.guild.id, message.author.id)
+        duration = format_relative_time(own_afk["since"])
+        try:
+            await message.channel.send(
+                f"👋 Welcome back, {message.author.mention}! Kamu udah AFK sejak **{duration}**.",
+                delete_after=10,
+            )
+        except discord.HTTPException:
+            pass
+
+    # ====== AFK: ada yang di-mention/reply ke orang yang lagi AFK ======
+    afk_targets = list(message.mentions)
+    if message.reference and message.reference.resolved and isinstance(message.reference.resolved, discord.Message):
+        replied_author = message.reference.resolved.author
+        if replied_author not in afk_targets:
+            afk_targets.append(replied_author)
+
+    notified = set()
+    for target in afk_targets:
+        if target.bot or target.id == message.author.id or target.id in notified:
+            continue
+        target_afk = get_afk(message.guild.id, target.id)
+        if target_afk:
+            notified.add(target.id)
+            duration = format_relative_time(target_afk["since"])
+            reason = target_afk.get("reason") or "AFK"
+            try:
+                await message.channel.send(f"💤 {target.mention} sedang AFK: **{reason}** — {duration}")
+            except discord.HTTPException:
+                pass
 
     if cfg.get("trap_channel_id") == message.channel.id:
         member = message.author
@@ -2239,6 +2322,14 @@ async def remindme(ctx, durasi: str, *, pesan: str = "Waktunya!"):
     await ctx.send(f"⏰ Oke {ctx.author.display_name}, aku ingetin **{pesan}** dalam **{durasi}** lagi.")
 
 
+@bot.command()
+async def afk(ctx, *, reason: str = "AFK"):
+    """Set status AFK. Auto ke-clear pas kamu ngetik lagi, dan auto notify orang yang mention/reply ke kamu.
+    Contoh: !afk lagi tidur"""
+    set_afk(ctx.guild.id, ctx.author.id, reason)
+    await ctx.send(f"💤 Oke {ctx.author.display_name}, status kamu sekarang AFK: **{reason}**")
+
+
 @bot.command(name="help")
 async def help_command(ctx):
     """Nunjukin semua fitur/command yang ada."""
@@ -2273,6 +2364,7 @@ async def help_command(ctx):
         value=(
             "`!quote [teks | Nama]` — Bikin gambar quote (bisa reply pesan)\n"
             "`!remindme <durasi> <pesan>` — Reminder personal (contoh: `30m`, `2h`, `1d`)\n"
+            "`!afk [alasan]` — Set status AFK, auto notify orang yang mention/reply ke kamu\n"
             "`!sotdnow` — Post Song of the Day sekarang\n"
             "`!trapstatus` — Cek status trap channel\n"
             "`!ping` — Cek bot masih hidup"
