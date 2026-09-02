@@ -1745,6 +1745,12 @@ async def on_ready():
     if not reminder_task.is_running():
         reminder_task.start()
 
+    try:
+        synced = await bot.tree.sync()
+        print(f"Slash commands synced: {len(synced)} command(s)")
+    except Exception as e:
+        print(f"Gagal sync slash commands: {e}")
+
 
 @bot.event
 async def on_message(message: discord.Message):
@@ -1919,7 +1925,7 @@ async def on_message(message: discord.Message):
     await bot.process_commands(message)
 
 
-@bot.command()
+@bot.hybrid_command()
 @commands.has_permissions(manage_guild=True)
 async def settrap(ctx, channel: discord.TextChannel = None):
     """Set channel ini (atau channel yang di-mention) sebagai trap channel untuk server ini."""
@@ -1929,7 +1935,7 @@ async def settrap(ctx, channel: discord.TextChannel = None):
     await ensure_pinned_warning(target, ctx.guild.id)
 
 
-@bot.command()
+@bot.hybrid_command()
 @commands.has_permissions(manage_guild=True)
 async def setlogchannel(ctx, channel: discord.TextChannel = None):
     """Set channel log untuk notifikasi tiap ada yang kena trap."""
@@ -1938,7 +1944,7 @@ async def setlogchannel(ctx, channel: discord.TextChannel = None):
     await ctx.send(f"✅ Log channel di-set ke {target.mention} untuk server ini.")
 
 
-@bot.command()
+@bot.hybrid_command()
 async def trapstatus(ctx):
     """Cek status konfigurasi trap untuk server ini."""
     cfg = get_guild_config(ctx.guild.id)
@@ -1954,7 +1960,7 @@ async def trapstatus(ctx):
     )
 
 
-@bot.command()
+@bot.hybrid_command()
 @commands.has_permissions(manage_guild=True)
 async def mediahelper(ctx, mode: str = None):
     """Aktifin/matiin auto-embed fixer untuk TikTok/Instagram/Facebook. Contoh: !mediahelper on"""
@@ -1966,7 +1972,7 @@ async def mediahelper(ctx, mode: str = None):
     await ctx.send(f"Media helper (auto-embed TikTok/IG/FB) {status} untuk server ini.")
 
 
-@bot.command()
+@bot.hybrid_command()
 @commands.has_permissions(manage_guild=True)
 async def antiphishing(ctx, mode: str = None):
     """Aktifin/matiin deteksi link phishing otomatis di semua channel. Contoh: !antiphishing on"""
@@ -1978,14 +1984,14 @@ async def antiphishing(ctx, mode: str = None):
     await ctx.send(f"Anti-phishing (deteksi link berbahaya) {status} untuk server ini.")
 
 
-@bot.command()
+@bot.hybrid_command()
 async def quote(ctx, *, text: str = None):
     """Bikin gambar quote. Reply ke pesan orang + ketik !quote (auto ambil teks & foto profil),
     atau manual: !quote teks quote nya | Nama"""
     target_user = None
     quote_text = None
 
-    if ctx.message.reference:
+    if ctx.message and ctx.message.reference:
         # mode reply
         try:
             replied = await ctx.channel.fetch_message(ctx.message.reference.message_id)
@@ -2036,7 +2042,7 @@ async def quote(ctx, *, text: str = None):
     await ctx.send(file=discord.File(image_buf, filename="quote.png"))
 
 
-@bot.command()
+@bot.hybrid_command()
 async def ship(ctx, user1: discord.Member, user2: discord.Member = None):
     """Bikin ship 2 orang. Contoh: !ship @user2 (otomatis ship kamu sama dia), atau !ship @user1 @user2"""
     if user2 is None:
@@ -2065,7 +2071,7 @@ async def ship(ctx, user1: discord.Member, user2: discord.Member = None):
     )
 
 
-@bot.command()
+@bot.hybrid_command()
 @commands.has_permissions(manage_guild=True)
 async def resetship(ctx):
     """Reset semua hasil !ship di server ini, biar persentase pasangan berubah semua."""
@@ -2074,7 +2080,7 @@ async def resetship(ctx):
     await ctx.send("🔄 Semua hasil ship di server ini udah di-reset! Coba `!ship` lagi buat hasil baru.")
 
 
-@bot.command(name="vs")
+@bot.hybrid_command(name="vs")
 async def vs_command(ctx, user1: discord.Member, user2: discord.Member = None):
     """Battle 2 orang, ada pemenangnya, hasil reset tiap 5 menit. Contoh: !vs @user (kamu vs dia), atau !vs @a @b"""
     if user2 is None:
@@ -2110,7 +2116,7 @@ async def vs_command(ctx, user1: discord.Member, user2: discord.Member = None):
     )
 
 
-@bot.command(name="vsstats", aliases=["vstop", "vsleaderboard"])
+@bot.hybrid_command(name="vsstats", aliases=["vstop", "vsleaderboard"])
 async def vsstats_command(ctx):
     """Liat statistik/leaderboard !vs di server ini. Contoh: !vsstats"""
     leaderboard = get_vs_leaderboard(ctx.guild.id, limit=10)
@@ -2136,7 +2142,7 @@ async def vsstats_command(ctx):
     await ctx.send(embed=embed)
 
 
-@bot.command()
+@bot.hybrid_command()
 async def rate(ctx, user: discord.Member = None, *, category: str = "ganteng/cantik"):
     """Kasih skor random (tapi konsisten) ke orang. Contoh: !rate @user ganteng"""
     target = user or ctx.author
@@ -2145,14 +2151,14 @@ async def rate(ctx, user: discord.Member = None, *, category: str = "ganteng/can
     await ctx.send(f"**{target.display_name}** tingkat *{category}*: **{score}/100**\n{comment}")
 
 
-@bot.command()
+@bot.hybrid_command()
 async def nasib(ctx):
     """Ramalan ngaco harian, ganti tiap hari."""
     fortune = get_daily_fortune(ctx.author.id)
     await ctx.send(f"🔮 **Nasib {ctx.author.display_name} hari ini:**\n{fortune}")
 
 
-@bot.command()
+@bot.hybrid_command()
 async def jodoh(ctx):
     """Cari jodoh random dari member server, ganti tiap hari."""
     candidates = [
@@ -2168,7 +2174,7 @@ async def jodoh(ctx):
     await ctx.send(f"💘 Jodoh **{ctx.author.display_name}** hari ini adalah **{match_member.display_name}**!\n{comment}")
 
 
-@bot.command(aliases=["kentang"])
+@bot.hybrid_command(aliases=["kentang"])
 async def iq(ctx, user: discord.Member = None):
     """Skor IQ ngaco (konsisten per orang). Contoh: !iq @user atau !kentang @user"""
     target = user or ctx.author
@@ -2177,7 +2183,7 @@ async def iq(ctx, user: discord.Member = None):
     await ctx.send(f"🧠 IQ **{target.display_name}**: **{score}**\n{comment}")
 
 
-@bot.command()
+@bot.hybrid_command()
 async def wanted(ctx, user: discord.Member = None):
     """Bikin poster buronan ala koboi jadul dari foto profil. Reward & ranking nyambung ke statistik !vs. Contoh: !wanted @user"""
     target = user or ctx.author
@@ -2199,7 +2205,7 @@ async def wanted(ctx, user: discord.Member = None):
     await ctx.send(content=caption, file=discord.File(image_buf, filename="wanted.png"))
 
 
-@bot.command()
+@bot.hybrid_command()
 @commands.has_permissions(manage_guild=True)
 async def setsotd(ctx, channel: discord.TextChannel, waktu: str):
     """Set channel & jam (WIB, format HH:MM) buat auto-post Song of the Day. Contoh: !setsotd #sotd 09:00"""
@@ -2213,7 +2219,7 @@ async def setsotd(ctx, channel: discord.TextChannel, waktu: str):
     await ctx.send(f"✅ Song of the Day bakal diposting tiap hari jam **{waktu} WIB** di {channel.mention}.")
 
 
-@bot.command()
+@bot.hybrid_command()
 async def sotdnow(ctx):
     """Post Song of the Day sekarang juga (buat testing)."""
     async with ctx.typing():
@@ -2233,7 +2239,7 @@ async def sotdnow(ctx):
     await ctx.send(embed=build_sotd_embed(track))
 
 
-@bot.command()
+@bot.hybrid_command()
 async def roasting(ctx, user: discord.Member = None):
     """Roasting receh (bukan nyakitin beneran). Contoh: !roasting @user"""
     target = user or ctx.author
@@ -2241,7 +2247,7 @@ async def roasting(ctx, user: discord.Member = None):
     await ctx.send(f"🔥 **Roasting {target.display_name}:**\n{roast}")
 
 
-@bot.command()
+@bot.hybrid_command()
 async def nikah(ctx, user1: discord.Member, user2: discord.Member = None):
     """Bikin surat nikah absurd. Contoh: !nikah @pasangan (otomatis nikahin kamu), atau !nikah @a @b"""
     if user2 is None:
@@ -2269,7 +2275,7 @@ async def nikah(ctx, user1: discord.Member, user2: discord.Member = None):
     )
 
 
-@bot.command(name="fbi")
+@bot.hybrid_command(name="fbi")
 async def fbi_command(ctx, user: discord.Member = None):
     """FBI OPEN UP! Contoh: !fbi @user"""
     target = user or ctx.author
@@ -2286,7 +2292,7 @@ async def fbi_command(ctx, user: discord.Member = None):
     )
 
 
-@bot.command()
+@bot.hybrid_command()
 async def fanfic(ctx, user1: discord.Member, user2: discord.Member = None):
     """Generate judul fanfic absurd. Contoh: !fanfic @user (kamu + dia), atau !fanfic @a @b"""
     if user2 is None:
@@ -2299,7 +2305,7 @@ async def fanfic(ctx, user1: discord.Member, user2: discord.Member = None):
     await ctx.send(f"📖 **Judul Fanfic Baru:**\n{title}")
 
 
-@bot.command()
+@bot.hybrid_command()
 async def fakta(ctx, user: discord.Member = None):
     """Fakta ngaco receh tentang seseorang, ganti tiap hari. Contoh: !fakta @user"""
     target = user or ctx.author
@@ -2309,7 +2315,7 @@ async def fakta(ctx, user: discord.Member = None):
     await ctx.send(f"📌 **Fakta unik:**\n{fact}")
 
 
-@bot.command()
+@bot.hybrid_command()
 async def remindme(ctx, durasi: str, *, pesan: str = "Waktunya!"):
     """Reminder personal. Contoh: !remindme 30m beli pulsa (satuan: s/m/h/d)"""
     seconds = parse_duration(durasi)
@@ -2322,7 +2328,7 @@ async def remindme(ctx, durasi: str, *, pesan: str = "Waktunya!"):
     await ctx.send(f"⏰ Oke {ctx.author.display_name}, aku ingetin **{pesan}** dalam **{durasi}** lagi.")
 
 
-@bot.command()
+@bot.hybrid_command()
 async def afk(ctx, *, reason: str = "AFK"):
     """Set status AFK. Auto ke-clear pas kamu ngetik lagi, dan auto notify orang yang mention/reply ke kamu.
     Contoh: !afk lagi tidur"""
@@ -2330,7 +2336,7 @@ async def afk(ctx, *, reason: str = "AFK"):
     await ctx.send(f"💤 Oke {ctx.author.display_name}, status kamu sekarang AFK: **{reason}**")
 
 
-@bot.command(name="help")
+@bot.hybrid_command(name="help")
 async def help_command(ctx):
     """Nunjukin semua fitur/command yang ada."""
     embed = discord.Embed(
@@ -2389,9 +2395,18 @@ async def help_command(ctx):
     await ctx.send(embed=embed)
 
 
-@bot.command()
+@bot.hybrid_command()
 async def ping(ctx):
     await ctx.send("pong")
+
+
+@bot.command()
+@commands.has_permissions(manage_guild=True)
+async def synccommands(ctx):
+    """Sync slash command instan ke server ini doang (biar gak nunggu propagasi global sampai 1 jam)."""
+    bot.tree.copy_global_to(guild=ctx.guild)
+    synced = await bot.tree.sync(guild=ctx.guild)
+    await ctx.send(f"✅ {len(synced)} slash command langsung aktif di server ini.")
 
 
 if __name__ == "__main__":
