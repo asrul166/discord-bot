@@ -17,6 +17,8 @@ import yt_dlp
 import aiohttp
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps
 
+from captions import JODOH_COMMENTS, get_ship_caption, get_vs_caption, next_comment
+
 # ====== CONFIG ======
 TOKEN = os.getenv("DISCORD_BOT_TOKEN")  # taruh token di environment variable, JANGAN hardcode
 
@@ -320,14 +322,6 @@ async def fetch_avatar_bytes(user: discord.abc.User) -> bytes:
 
 
 # ====== SHIP ======
-SHIP_CAPTIONS = [
-    (20, "Yah, mending temenan aja deh :>"),
-    (40, "Hmm, agak maksa sih tapi boleh dicoba"),
-    (60, "Lumayan nih, ada potensi!"),
-    (80, "Cocok banget, tinggal nembak aja!"),
-    (101, "MATCH SEMPURNA! Nikahin aja sekalian "),
-]
-
 
 def compute_ship_percentage(id1: int, id2: int, salt: str = "") -> int:
     """Persentase konsisten buat pasangan yang sama, biar gak random tiap dipanggil ulang.
@@ -335,13 +329,6 @@ def compute_ship_percentage(id1: int, id2: int, salt: str = "") -> int:
     combined = "-".join(sorted([str(id1), str(id2)])) + f"::{salt}"
     digest = hashlib.md5(combined.encode()).hexdigest()
     return int(digest, 16) % 101
-
-
-def get_ship_caption(pct: int) -> str:
-    for threshold, caption in SHIP_CAPTIONS:
-        if pct <= threshold:
-            return caption
-    return SHIP_CAPTIONS[-1][1]
 
 
 def _make_circle_avatar(avatar_bytes: bytes, size: int) -> Image.Image:
@@ -410,66 +397,55 @@ def _draw_crown(draw: ImageDraw.ImageDraw, cx: int, top_y: int, width: int, heig
     draw.rectangle((cx - half_w, base_y, cx + half_w, base_y + height * 0.15), fill=color)
 
 
-def build_ship_image(avatar1_bytes: bytes, avatar2_bytes: bytes, pct: int) -> io.BytesIO:
-    """Tema gradient biru-ungu (bukan hitam-pink), avatar bulat + heart + progress bar."""
-    W, H = 1100, 520
+def build_ship_image(avatar1_bytes, avatar2_bytes, pct, name1="Player 1", name2="Player 2", *, caption=None):
+    """Kartu kecocokan dengan langit malam dan meter sesuai persentase pasangan."""
+    sky = Image.linear_gradient("L").resize((1200, 620))
+    bg = ImageOps.colorize(sky, "#100f35", "#ae508d", mid="#402364")
+    draw = ImageDraw.Draw(bg, "RGBA")
+    rng = random.Random(21)
+    for _ in range(270):
+        x, y = rng.randrange(1200), rng.randrange(490)
+        r = rng.choice([1, 1, 2])
+        draw.ellipse((x-r, y-r, x+r, y+r), fill=(255, 230, 247, rng.randrange(60, 210)))
+    for y, amplitude, phase, color in [(458, 48, 1, "#593172"), (476, 40, 4, "#361f54"),
+                                       (492, 27, 2, "#1c153d")]:
+        ridge = [(x, y + amplitude * math.sin(x/120 + phase)) for x in range(0, 1201, 4)]
+        draw.polygon(ridge + [(1200,620), (0,620)], fill=color)
+    for x, y, r in [(83,89,17),(404,144,13),(482,339,15),(775,117,19),
+                    (710,363,12),(1092,98,13),(78,346,9),(1104,338,18)]:
+        _draw_starburst(draw, x, y, r, r//3, 4, "#ffdfad")
 
-    # gradient vertikal indigo -> sky blue
-    top_color = (99, 102, 241)
-    bottom_color = (56, 189, 248)
-    bg = Image.new("RGB", (W, H))
-    for y in range(H):
-        t = y / H
-        r = int(top_color[0] + (bottom_color[0] - top_color[0]) * t)
-        g = int(top_color[1] + (bottom_color[1] - top_color[1]) * t)
-        b = int(top_color[2] + (bottom_color[2] - top_color[2]) * t)
-        ImageDraw.Draw(bg).line([(0, y), (W, y)], fill=(r, g, b))
+    _card_text(draw, (600,63), "Seberapa Cocok?", 56, "#ffebed", 620, italic=True)
+    for i, (cx, data, name, accent) in enumerate([
+        (265, avatar1_bytes, name1, "#ffa8cd"), (935, avatar2_bytes, name2, "#c5afff")
+    ]):
+        for radius, width in [(149, 2), (139, 7)]:
+            draw.ellipse((cx-radius, 248-radius, cx+radius, 248+radius), outline=accent, width=width)
+        photo = _make_circle_avatar(data, 252)
+        bg.paste(photo, (cx-126,122), photo)
+        _card_text(draw, (cx,435), name, 38, "white", 404, fallback=f"Player {i+1}")
 
-    draw = ImageDraw.Draw(bg)
+    heart_font = ImageFont.truetype(FONT_BOLD, 336)
+    heart = Image.new("L", bg.size)
+    ImageDraw.Draw(heart).text((600,269), "♥", font=heart_font, anchor="mm", fill=255)
+    bg.paste("#ff489a", (0,0,1200,620), heart.filter(ImageFilter.GaussianBlur(36)))
+    draw.text((600,269), "♥", font=heart_font, anchor="mm", fill="#a62060",
+              stroke_width=6, stroke_fill="#ffbfd9")
+    _card_text(draw, (600,245), f"{pct}%", 74, "white", 172)
+    _draw_starburst(draw, 505, 183, 14, 5, 4, "white")
 
-    avatar_size = 260
-    circle1 = _make_circle_avatar(avatar1_bytes, avatar_size)
-    circle2 = _make_circle_avatar(avatar2_bytes, avatar_size)
-    avatar_y = 70
-    # ring putih tipis di sekeliling avatar biar nyatu sama gradient
-    for cx, circ in [(70, circle1), (W - avatar_size - 70, circle2)]:
-        ring_pad = 8
-        draw.ellipse(
-            (cx - ring_pad, avatar_y - ring_pad, cx + avatar_size + ring_pad, avatar_y + avatar_size + ring_pad),
-            outline="white", width=6,
-        )
-        bg.paste(circ, (cx, avatar_y), circ)
-
-    # heart kuning keemasan di tengah (bukan pink)
-    heart_color = (255, 210, 90)
-    _draw_heart(draw, W // 2, avatar_y + avatar_size // 2 - 13, 80, heart_color)
-
-    pct_font = _load_font(46, italic=False)
-    pct_text = f"{pct}%"
-    pct_w = draw.textlength(pct_text, font=pct_font)
-    draw.text((W // 2 - pct_w // 2, avatar_y + avatar_size // 2 - 20), pct_text, font=pct_font, fill=(50, 30, 10))
-
-    # progress bar putih dengan fill kuning keemasan
-    bar_x0, bar_x1 = 100, W - 100
-    bar_y = avatar_y + avatar_size + 55
-    bar_h = 30
-    draw.rounded_rectangle((bar_x0, bar_y, bar_x1, bar_y + bar_h), radius=bar_h // 2, fill=(255, 255, 255, 120))
-    fill_width = int((bar_x1 - bar_x0) * (pct / 100))
-    if fill_width > 0:
-        draw.rounded_rectangle((bar_x0, bar_y, bar_x0 + fill_width, bar_y + bar_h), radius=bar_h // 2, fill=heart_color)
-
-    # caption dengan shadow biar kebaca di atas gradient
-    caption = get_ship_caption(pct)
-    caption_font = _load_font(32, italic=True)
-    caption_w = draw.textlength(caption, font=caption_font)
-    cx, cy = W // 2 - caption_w // 2, bar_y + bar_h + 35
-    draw.text((cx + 2, cy + 2), caption, font=caption_font, fill=(0, 0, 0))
-    draw.text((cx, cy), caption, font=caption_font, fill="white")
-
-    buf = io.BytesIO()
-    bg.save(buf, format="PNG")
-    buf.seek(0)
-    return buf
+    draw.rounded_rectangle((150,497,1050,519), 11, fill="#4a3969")
+    meter = Image.linear_gradient("L").rotate(90).resize((900,22))
+    meter = ImageOps.colorize(meter, "#ffa5bf", "#bc9aff")
+    mask = Image.new("L", meter.size)
+    ImageDraw.Draw(mask).rounded_rectangle((0,0,899,21), 10, fill=255)
+    if pct < 100:
+        ImageDraw.Draw(mask).rectangle((pct*9,0,899,21), fill=0)
+    bg.paste(meter, (150,497), mask)
+    end = 150 + pct*9
+    draw.ellipse((end-14,494,end+14,522), fill="white", outline="#ffa5ce", width=4)
+    _card_text(draw, (600,565), caption or get_ship_caption(pct), 34, "#ffe5f1", 1080, italic=True)
+    return _card_png(bg)
 
 
 def _card_text(draw, at, text, size, color, width, *, italic=False, fallback=""):
@@ -531,7 +507,7 @@ def build_vs_image(avatar1_bytes, avatar2_bytes, winner_side, score, caption,
         bg.paste(photo, (cx-135,49), photo)
         draw.polygon([(cx-115,302),(cx+130,302),(cx+110,354),(cx-135,354)], fill=ink)
         draw.polygon([(cx-110,298),(cx+125,298),(cx+105,348),(cx-130,348)], fill=ring)
-        _card_text(draw, (cx,322), "WINNER" if won else "DEFEAT", 31, ink, 205, italic=True)
+        _card_text(draw, (cx,322), "MENANG" if won else "KALAH", 31, ink, 205, italic=True)
         _card_text(draw, (cx,392), name, 42, "white", 444, fallback=f"Player {right+1}")
         _card_text(draw, (cx,463), str(points), 68, ring, 188, italic=True)
         for direction in (-1, 1):
@@ -591,23 +567,7 @@ def build_jodoh_image(avatar1, avatar2, name1, name2, today):
     return _card_png(bg)
 
 
-# ====== VS BATTLE (siapa menang, reset harian) ======
-VS_CAPTIONS = [
-    (59, "LEGENDARY BATTLE!"),
-    (69, "Lumayan sengit euy!"),
-    (84, "What a battle!"),
-    (94, "Terbantai!"),
-    (101, "One-sided banget, GG!"),
-]
-
-
-def get_vs_caption(score: int) -> str:
-    for threshold, caption in VS_CAPTIONS:
-        if score <= threshold:
-            return caption
-    return VS_CAPTIONS[-1][1]
-
-
+# ====== VS BATTLE ======
 VS_RESET_SECONDS = 5 * 60  # reset tiap 5 menit
 
 
@@ -794,16 +754,6 @@ def pick_daily_jodoh(user_id: int, guild_id: int, candidate_ids: list):
     digest = hashlib.md5(combined.encode()).hexdigest()
     index = int(digest, 16) % len(candidate_ids)
     return candidate_ids[index]
-
-
-JODOH_COMMENTS = [
-    "Cieee kalian cocok banget hari ini!",
-    "Hmm lumayan nih, coba deket-deketin.",
-    "Random doang sih, jangan baper.",
-    "Semesta udah ngatur, tinggal eksekusi.",
-    "Modal nekat aja dulu, gaskeun.",
-    'kiw"',
-]
 
 
 # ====== IQ / KENTANG ======
@@ -2062,25 +2012,28 @@ async def ship(ctx, user1: discord.Member, user2: discord.Member = None):
         user1 = ctx.author
 
     if user1.id == user2.id:
-        await ctx.send("❌ Gak bisa ship orang sama diri sendiri sendirian gitu, twin.")
+        await ctx.send("Sayang diri sendiri itu bagus. Sekarang pilih satu orang lagi, yuk!")
         return
 
+    cfg = get_guild_config(ctx.guild.id) or {}
+    pct = compute_ship_percentage(user1.id, user2.id, cfg.get("ship_salt", ""))
+    caption = get_ship_caption(pct)
+    summary = f"{user1.display_name} dan {user2.display_name} • {pct}% • {caption}"
     async with ctx.typing():
         try:
-            avatar1 = await fetch_avatar_bytes(user1)
-            avatar2 = await fetch_avatar_bytes(user2)
-            cfg = get_guild_config(ctx.guild.id) or {}
-            salt = cfg.get("ship_salt", "")
-            pct = compute_ship_percentage(user1.id, user2.id, salt)
-            image_buf = await asyncio.to_thread(build_ship_image, avatar1, avatar2, pct)
+            avatar1, avatar2 = await asyncio.gather(fetch_avatar_bytes(user1), fetch_avatar_bytes(user2))
+            image_buf = await asyncio.to_thread(
+                build_ship_image, avatar1, avatar2, pct, user1.display_name, user2.display_name, caption=caption
+            )
         except Exception as e:
-            await ctx.send(f"❌ Gagal bikin ship: `{e}`")
+            print(f"[ship] Gagal membuat kartu: {e}")
+            await ctx.send(summary, allowed_mentions=discord.AllowedMentions.none())
             return
 
-    await ctx.send(
-        content=f"**{user1.display_name}** 💞 **{user2.display_name}**",
-        file=discord.File(image_buf, filename="ship.png"),
-    )
+    try:
+        await ctx.send(file=discord.File(image_buf, filename="ship.png", description=summary))
+    except discord.Forbidden:
+        await ctx.send(summary, allowed_mentions=discord.AllowedMentions.none())
 
 
 @bot.hybrid_command()
@@ -2100,7 +2053,7 @@ async def vs_command(ctx, user1: discord.Member, user2: discord.Member = None):
         user1 = ctx.author
 
     if user1.id == user2.id:
-        await ctx.send("❌ Gak bisa battle sama diri sendiri, twin.")
+        await ctx.send("Bayanganmu lagi libur. Pilih lawan lain dulu, ya!")
         return
 
     user1_wins, score = compute_vs_result(user1.id, user2.id, ctx.guild.id)
@@ -2124,8 +2077,8 @@ async def vs_command(ctx, user1: discord.Member, user2: discord.Member = None):
 
     header = "🔥 **BIG MATCH!** 🔥 (Top 1 vs Top 2)\n" if big_match else ""
     reset = (get_vs_period() + 1) * VS_RESET_SECONDS
-    status = "Hasil dicatat" if newly_recorded else "Duel ulang, poin tetap"
-    footer = f"\n-# {status} • Pasangan ini bisa dapat poin lagi <t:{reset}:R>."
+    status = "Skor sudah masuk klasemen" if newly_recorded else "Duel ulang, poin tetap"
+    footer = f"\n-# {status} • Duel kalian dihitung lagi <t:{reset}:R>."
     await ctx.send(
         content=f"{header}⚔️ **{user1.display_name}** VS **{user2.display_name}**\n🏆 Pemenang: **{winner.display_name}**{footer}",
         file=discord.File(image_buf, filename="vs.png"),
@@ -2199,10 +2152,10 @@ async def jodoh(ctx):
     ]
     match_id = pick_daily_jodoh(ctx.author.id, ctx.guild.id, candidates)
     if match_id is None:
-        await ctx.send("❌ Gak ada kandidat jodoh di server ini, sepi banget woy.")
+        await ctx.send("💌 Baru ada kamu dan para bot. Ajak satu teman dulu, yuk!")
         return
     match_member = ctx.guild.get_member(match_id)
-    comment = JODOH_COMMENTS[compute_ship_percentage(ctx.author.id, match_id) % len(JODOH_COMMENTS)]
+    comment = next_comment(JODOH_COMMENTS)
     message = f"💘 **{ctx.author.display_name}** × **{match_member.display_name}**\n{comment}"
     async with ctx.typing():
         try:

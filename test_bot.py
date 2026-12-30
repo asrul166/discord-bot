@@ -6,7 +6,28 @@ from types import SimpleNamespace as Obj
 from unittest.mock import AsyncMock, patch
 
 import bot
+import captions
 from PIL import Image
+
+
+class CaptionTests(unittest.TestCase):
+    def test_rotation(self):
+        groups = [options for _, options in captions.SHIP_CAPTIONS + captions.VS_CAPTIONS]
+        groups.append(captions.JODOH_COMMENTS)
+        self.assertEqual(len(set().union(*groups)), 120)
+        with patch.object(captions, "_remaining", {}):
+            for group in groups:
+                cycle = [captions.next_comment(group) for _ in group]
+                self.assertCountEqual(cycle, group)
+                self.assertNotEqual(cycle[-1], captions.next_comment(group))
+
+    def test_score_ranges(self):
+        for low, table, pick in [(0, captions.SHIP_CAPTIONS, bot.get_ship_caption),
+                                 (50, captions.VS_CAPTIONS, bot.get_vs_caption)]:
+            for high, options in table:
+                for score in range(low, high + 1):
+                    self.assertIn(pick(score), options)
+                low = high + 1
 
 
 class CardTests(unittest.TestCase):
@@ -15,6 +36,11 @@ class CardTests(unittest.TestCase):
         Image.new("RGB", (64, 80), "purple").save(avatar, "PNG")
         data = avatar.getvalue()
         names = ("W" * 32, "😸")
+        for pct in (0, 86, 100):
+            with self.subTest(ship=pct):
+                with Image.open(bot.build_ship_image(data, data, pct, *names)) as image:
+                    self.assertEqual(image.size, (1200, 620))
+                    image.verify()
         for side in ("left", "right"):
             result = bot.build_vs_image(data, data, side, 100, bot.get_vs_caption(100), *names)
             with Image.open(result) as image:
