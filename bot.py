@@ -17,7 +17,8 @@ import yt_dlp
 import aiohttp
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps
 
-from captions import JODOH_COMMENTS, get_ship_caption, get_vs_caption, next_comment
+from captions import (JODOH_COMMENTS, LEAGUE_COMMENTS, PROFILE_COMMENTS, WANTED_COMMENTS,
+                      get_ship_caption, get_vs_caption, next_comment)
 
 # ====== CONFIG ======
 TOKEN = os.getenv("DISCORD_BOT_TOKEN")  # taruh token di environment variable, JANGAN hardcode
@@ -817,119 +818,105 @@ def _paper_vignette(W: int, H: int, base_color) -> Image.Image:
     return Image.composite(bg, dark, vignette)
 
 
-def build_wanted_poster(
-    avatar_bytes: bytes,
-    name: str,
-    reward: int,
-    is_most_wanted: bool = False,
-    wins: int = 0,
-    losses: int = 0,
-    rank: int = None,
-    total_participants: int = 0,
-) -> io.BytesIO:
-    W, H = 700, 960
-    sepia_bg = (222, 197, 145)
-    border_color = (60, 40, 20)
-    net_score = wins - losses
+def _arena_panel(height, title, subtitle):
+    image = Image.new("RGB", (1100, height), "#0b1026")
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((0,0,1100,112), fill="#2347bd")
+    for x in range(500, 1250, 85):
+        draw.polygon([(x,0),(x+50,0),(x-25,112),(x-75,112)], fill="#3057d1")
+    draw.polygon([(757,0),(1100,0),(1100,112),(676,112)], fill="#163293")
+    draw.polygon([(750,0),(767,0),(686,112),(669,112)], fill="#ffdc54")
+    _card_text(draw, (323,54), title, 54, "white", 595, italic=True)
+    _card_text(draw, (901,55), subtitle, 32, "#fff3b2", 330)
+    return image, draw
 
-    bg = _paper_vignette(W, H, sepia_bg)
+
+def build_league_card(rows, total, comment):
+    height = 306 + len(rows)*70
+    image, draw = _arena_panel(height, "KLASEMEN VS", f"{total} PESERTA")
+    columns = (85, 343, 626, 793, 981)
+    for cx, title in zip(columns, ("POS", "PEMAIN", "MENANG", "KALAH", "SELISIH")):
+        _card_text(draw, (cx,152), title, 23, "#a1b0d6", 152)
+    for i, (name, net, wins, losses) in enumerate(rows):
+        y = 220 + i*70
+        color = ("#ffda59", "#cedefa", "#ffa772")[i] if i < 3 else "#8798c5"
+        draw.rounded_rectangle((28,y-31,1072,y+31), 10, fill="#34304a" if not i else "#171f3d")
+        draw.rounded_rectangle((42,y-24,128,y+24), 8, fill=color)
+        _card_text(draw, (85,y), str(i+1), 30, "#10152e", 78)
+        _card_text(draw, (343,y), name, 31, "white", 388, fallback=f"Pemain {i+1}")
+        for cx, value, tint in zip(columns[2:], (str(wins), str(losses), f"{net:+d}"),
+                                   ("#70e3ff", "#ff96aa", color)):
+            _card_text(draw, (cx,y), value, 30, tint, 145)
+    _card_text(draw, (550,height-78), comment, 29, "#ffda59", 1020, italic=True)
+    _card_text(draw, (550,height-33), "Peringkat berdasarkan selisih menang dan kalah  •  !vsstats @user",
+               22, "#b7c4e6", 1040)
+    return _card_png(image)
+
+
+def build_profile_card(avatar, name, rank, total, wins, losses, comment):
+    image, draw = _arena_panel(534, "REKOR DUEL", f"#{rank}  /  {total}")
+    games = wins + losses
+    rate = wins / max(1, games)
+    draw.ellipse((53,153,321,421), outline="#ffda59" if rank <= 3 else "#59d9ff", width=7)
+    photo = _make_circle_avatar(avatar, 240)
+    image.paste(photo, (67,167), photo)
+    _card_text(draw, (699,165), name, 44, "white", 704, fallback=f"Pemain #{rank}")
+    for i, (label, value, tint) in enumerate([
+        ("DUEL", str(games), "white"), ("MENANG", str(wins), "#70e3ff"),
+        ("KALAH", str(losses), "#ff96aa"), ("SELISIH", f"{wins-losses:+d}", "#ffda59")
+    ]):
+        x = 435 + 176*i
+        draw.rounded_rectangle((x-82,213,x+82,326), 14, fill="#1b2649")
+        _card_text(draw, (x,244), label, 22, "#bdc9ef", 150)
+        _card_text(draw, (x,290), value, 39, tint, 150)
+    _card_text(draw, (699,368), f"Persentase menang   {rate:.1%}", 29, "white", 680)
+    draw.rectangle((355,400,1042,419), fill="#ff829e")
+    if wins:
+        draw.rectangle((355,400,354+max(1, round(688*rate)),419), fill="#70e3ff")
+    _card_text(draw, (550,481), comment, 32, "#ffda59", 1020, italic=True)
+    return _card_png(image)
+
+
+def build_wanted_poster(avatar_bytes, name, reward, is_most_wanted=False, wins=0,
+                        losses=0, rank=None, total_participants=0, comment=""):
+    ink, red = "#422319", "#962f22"
+    bg = _paper_vignette(840, 1060, (246, 216, 159))
+    grain = Image.effect_noise(bg.size, 42).convert("RGB")
+    bg = Image.blend(bg, grain, 0.09)
     draw = ImageDraw.Draw(bg)
-
-    # frame ganda ala poster jadul (bukan cuma 1 garis)
-    outer, inner = 18, 28
-    draw.rectangle((outer, outer, W - outer, H - outer), outline=border_color, width=4)
-    draw.rectangle((inner, inner, W - inner, H - inner), outline=border_color, width=1)
-
-    # paku/rivet di 4 sudut, biar berasa ditempel di papan kayu
-    for rx, ry in [(outer, outer), (W - outer, outer), (outer, H - outer), (W - outer, H - outer)]:
-        draw.ellipse((rx - 7, ry - 7, rx + 7, ry + 7), fill=(35, 22, 10))
-        draw.ellipse((rx - 3, ry - 3, rx + 3, ry + 3), fill=(90, 70, 40))
-
-    title_font = _load_font(90, italic=False)
-    title_text = "WANTED"
-    title_w = draw.textlength(title_text, font=title_font)
-    draw.text(((W - title_w) // 2, 48), title_text, font=title_font, fill=border_color)
-
-    sub_font = _load_font(26, italic=True)
-    sub_text = "MOST WANTED IN TOWN" if is_most_wanted else "DEAD OR ALIVE"
-    sub_w = draw.textlength(sub_text, font=sub_font)
-    draw.text(((W - sub_w) // 2, 150), sub_text, font=sub_font, fill=border_color)
-
-    # avatar diconvert sepia biar berasa foto jadul
-    avatar_size = 420
-    avatar = Image.open(io.BytesIO(avatar_bytes)).convert("L")
-    avatar = ImageOps.fit(avatar, (avatar_size, avatar_size), method=Image.LANCZOS)
-    avatar_sepia = ImageOps.colorize(avatar, black=(40, 25, 10), white=(230, 205, 160))
-    avatar_x = (W - avatar_size) // 2
-    avatar_y = 195
-    bg.paste(avatar_sepia, (avatar_x, avatar_y))
-    frame_color = (200, 150, 30) if is_most_wanted else border_color
-    frame_width = 8 if is_most_wanted else 4
-    draw.rectangle(
-        (avatar_x - 4, avatar_y - 4, avatar_x + avatar_size + 4, avatar_y + avatar_size + 4),
-        outline=frame_color, width=frame_width,
-    )
-
-    # badge ranking di pojok kanan atas foto (starburst + nomor rank server)
+    for pad, width in [(22,6),(34,2)]:
+        draw.rectangle((pad,pad,840-pad,1060-pad), outline=ink, width=width)
+    for x in (88,752):
+        _draw_starburst(draw, x, 105, 37, 16, 5, red)
+        for y in range(285,630,78):
+            _draw_starburst(draw, x, y, 16, 7, 4, ink)
+    _card_text(draw, (420,100), "WANTED", 105, ink, 580)
+    draw.rectangle((52,172,788,222), fill=red if is_most_wanted else ink)
+    status = "BURONAN UTAMA" if is_most_wanted else "DICARI DI ARENA VS"
+    _card_text(draw, (420,195), status, 31, "#ffe9b6", 700)
+    photo = ImageOps.fit(Image.open(io.BytesIO(avatar_bytes)).convert("L"), (424,424), method=Image.LANCZOS)
+    photo = ImageOps.colorize(photo, "#29191a", "#ffedbf", mid="#b27c54")
+    draw.rectangle((197,237,643,683), outline=ink, width=6)
+    bg.paste(photo, (208,248))
     if rank is not None:
-        badge_color = (200, 150, 30) if rank <= 3 else border_color
-        badge_cx, badge_cy = avatar_x + avatar_size - 10, avatar_y + 10
-        _draw_starburst(draw, badge_cx, badge_cy, 58, 42, 9, badge_color)
-        rank_font = _load_font(28, italic=False)
-        rank_text = f"#{rank}"
-        rank_w = draw.textlength(rank_text, font=rank_font)
-        draw.text((badge_cx - rank_w // 2, badge_cy - 15), rank_text, font=rank_font, fill=(250, 240, 220))
-
-    name_font = _load_font(44, italic=False)
-    name_w = draw.textlength(name.upper(), font=name_font)
-    name_y = avatar_y + avatar_size + 24
-    draw.text(((W - name_w) // 2, name_y), name.upper(), font=name_font, fill=border_color)
-
-    reward_font = _load_font(34, italic=False)
-    reward_color = (150, 100, 10) if is_most_wanted else border_color
-    reward_text = f"REWARD: Rp {reward:,}".replace(",", ".")
-    reward_w = draw.textlength(reward_text, font=reward_font)
-    reward_y = name_y + 58
-    draw.text(((W - reward_w) // 2, reward_y), reward_text, font=reward_font, fill=reward_color)
-
-    # plate stats: ganti "tuduhan" jadi rekap ranking VS battle
-    plate_y0 = reward_y + 60
-    plate_y1 = H - outer - 22
-    draw.rounded_rectangle(
-        (inner + 20, plate_y0, W - inner - 20, plate_y1),
-        radius=10, outline=border_color, width=2,
-    )
-
-    stat_label_font = _load_font(18, italic=True)
-    stat_value_font = _load_font(26, italic=False)
-
-    if rank is None:
-        empty_text = "BELUM PERNAH BATTLE !VS"
-        empty_w = draw.textlength(empty_text, font=stat_value_font)
-        draw.text(((W - empty_w) // 2, (plate_y0 + plate_y1) // 2 - 14), empty_text, font=stat_value_font, fill=(90, 65, 35))
-    else:
-        col_w = (W - 2 * (inner + 20)) // 3
-        col_x0 = inner + 20
-        stats_cols = [
-            ("SERVER RANK", f"#{rank}/{total_participants}"),
-            ("RECORD", f"{wins}W-{losses}L"),
-            ("NET SCORE", f"{net_score:+d}"),
-        ]
-        label_y = plate_y0 + 14
-        value_y = label_y + 26
-        for i, (label, value) in enumerate(stats_cols):
-            cx = col_x0 + col_w * i + col_w // 2
-            label_w = draw.textlength(label, font=stat_label_font)
-            draw.text((cx - label_w // 2, label_y), label, font=stat_label_font, fill=(90, 65, 35))
-            value_w = draw.textlength(value, font=stat_value_font)
-            draw.text((cx - value_w // 2, value_y), value, font=stat_value_font, fill=border_color)
-            if i < 2:
-                draw.line((col_x0 + col_w * (i + 1), plate_y0 + 8, col_x0 + col_w * (i + 1), plate_y1 - 8), fill=border_color, width=1)
-
-    buf = io.BytesIO()
-    bg.save(buf, format="PNG")
-    buf.seek(0)
-    return buf
+        badge = Image.new("RGBA", (226,90))
+        pen = ImageDraw.Draw(badge)
+        pen.rounded_rectangle((2,2,223,87), 9, fill="#fae1af", outline=red, width=6)
+        _card_text(pen, (113,44), f"#{rank} / {total_participants}", 35, red, 205)
+        badge = badge.rotate(-12, expand=True, resample=Image.BICUBIC)
+        bg.paste(badge, (551,235), badge)
+    _card_text(draw, (420,729), name.upper(), 55, ink, 718, fallback="MISTERIUS")
+    draw.line((65,773,775,773), fill=ink, width=3)
+    rupiah = f"Rp {reward:,}".replace(",", ".")
+    _card_text(draw, (420,825), f"HADIAH   {rupiah}", 51, red, 725)
+    draw.line((65,870,775,870), fill=ink, width=3)
+    record = (f"{wins} menang   •   {losses} kalah   •   Selisih {wins-losses:+d}"
+              if rank is not None else "Belum pernah duel")
+    _card_text(draw, (420,911), record, 29, ink, 718)
+    lines = _wrap_text(draw, comment, ImageFont.truetype(FONT_BOLD, 26), 690)
+    for i, line in enumerate(lines):
+        _card_text(draw, (420,977 + (2*i-len(lines)+1)*16), line, 26, red, 733, italic=True)
+    return _card_png(bg)
 
 
 # ====== ROASTING ======
@@ -2085,46 +2072,60 @@ async def vs_command(ctx, user1: discord.Member, user2: discord.Member = None):
     )
 
 
+async def _send_stats_card(ctx, filename, summary, render, *args, member=None):
+    async with ctx.typing():
+        try:
+            if member is not None:
+                args = (await fetch_avatar_bytes(member), *args)
+            image = await asyncio.to_thread(render, *args)
+        except Exception as exc:
+            print(f"[{filename}] Gagal membuat kartu: {exc}")
+        else:
+            try:
+                await ctx.send(file=discord.File(image, filename=filename, description=summary[:1024]))
+                return
+            except discord.Forbidden:
+                pass
+        await ctx.send(summary, allowed_mentions=discord.AllowedMentions.none())
+
+
 @bot.hybrid_command(name="vsstats", aliases=["vstop", "vsleaderboard"])
 async def vsstats_command(ctx, user: discord.Member = None):
-    """Lihat top 10 atau pilih member untuk cek peringkat dan persentase kemenangan."""
+    """Lihat klasemen 10 besar atau kartu rekor duel seorang pemain."""
+    guild = ctx.guild
     if user:
-        rank, total = get_vs_rank(ctx.guild.id, user.id)
+        rank, total = get_vs_rank(guild.id, user.id)
         if rank is None:
-            await ctx.send("Member ini belum pernah duel di server ini.")
+            await ctx.send("Pemain ini belum masuk arena. Coba tantang lewat `!vs @user`.")
             return
-        wins, losses = get_vs_record(ctx.guild.id, user.id)
+        wins, losses = get_vs_record(guild.id, user.id)
         games = wins + losses
-        embed = discord.Embed(title=f"⚔️ Statistik VS • {user.display_name}",
-                              description=f"Peringkat **#{rank}** dari {total} peserta • Net **{wins-losses:+d}**",
-                              color=discord.Color.gold())
-        embed.set_thumbnail(url=user.display_avatar.url)
-        embed.add_field(name="Menang / Kalah", value=f"{wins} / {losses}")
-        embed.add_field(name="Total duel", value=str(games))
-        embed.add_field(name="Win rate", value=f"{wins / max(1, games):.1%}")
-        await ctx.send(embed=embed)
-        return
-    leaderboard = get_vs_leaderboard(ctx.guild.id, limit=10)
-    if not leaderboard:
-        await ctx.send("❌ Belum ada history `!vs` di server ini. Battle dulu gih!")
+        net = wins - losses
+        tier = "ahead" if net > 0 else "behind" if net < 0 else "even"
+        if rank == 1 and net > 0:
+            tier = "first"
+        comment = next_comment(PROFILE_COMMENTS[tier])
+        summary = (f"{user.display_name} • #{rank}/{total} • {games} duel • {wins} menang, "
+                   f"{losses} kalah • Selisih {net:+d} • Menang {wins/max(1, games):.1%}\n{comment}")
+        await _send_stats_card(ctx, "vsstats.png", summary, build_profile_card,
+                               user.display_name, rank, total, wins, losses, comment, member=user)
         return
 
-    medals = ["🥇", "🥈", "🥉"]
-    lines = []
-    for i, (user_id, net_score, wins, losses) in enumerate(leaderboard):
-        member = ctx.guild.get_member(user_id)
-        name = member.display_name if member else f"<@{user_id}>"
-        rank = medals[i] if i < len(medals) else f"#{i + 1}"
-        lines.append(f"{rank} **{name}** — net {net_score:+d} ({wins}W-{losses}L)")
-
-    embed = discord.Embed(
-        title="⚔️ VS Leaderboard",
-        description="\n".join(lines),
-        color=discord.Color.gold(),
-    )
-    if len(leaderboard) >= 2:
-        embed.set_footer(text="Top 1 vs Top 2 = BIG MATCH 🔥 | Net score juga nentuin bounty !wanted")
-    await ctx.send(embed=embed)
+    board = get_vs_leaderboard(guild.id, limit=None)
+    if not board:
+        await ctx.send("Klasemen masih kosong. Buka duel pertama lewat `!vs @user`!")
+        return
+    rows = []
+    lines = ["Klasemen VS"]
+    for i, (uid, net, wins, losses) in enumerate(board[:10], 1):
+        member = guild.get_member(uid)
+        name = member.display_name if member else f"ID {uid}"
+        rows.append((name, net, wins, losses))
+        lines.append(f"#{i} {name} • {wins} menang, {losses} kalah • {net:+d}")
+    comment = next_comment(LEAGUE_COMMENTS)
+    lines.append(comment)
+    await _send_stats_card(ctx, "klasemen.png", "\n".join(lines), build_league_card,
+                           rows, len(board), comment)
 
 
 @bot.hybrid_command()
@@ -2185,24 +2186,25 @@ async def iq(ctx, user: discord.Member = None):
 
 @bot.hybrid_command()
 async def wanted(ctx, user: discord.Member = None):
-    """Poster buronan koboi, reward & ranking nyambung ke statistik !vs."""
+    """Cek poster buronan, peringkat, dan hadiah berdasarkan hasil duel VS."""
     target = user or ctx.author
-    reward, is_most_wanted = compute_wanted_reward(ctx.guild.id, target.id)
+    reward, most = compute_wanted_reward(ctx.guild.id, target.id)
     wins, losses = get_vs_record(ctx.guild.id, target.id)
-    rank, total_participants = get_vs_rank(ctx.guild.id, target.id)
-    async with ctx.typing():
-        try:
-            avatar_bytes = await fetch_avatar_bytes(target)
-            name = normalize_font_safe(target.display_name)
-            image_buf = await asyncio.to_thread(
-                build_wanted_poster, avatar_bytes, name, reward, is_most_wanted,
-                wins, losses, rank, total_participants,
-            )
-        except Exception as e:
-            await ctx.send(f"❌ Gagal bikin poster: `{e}`")
-            return
-    caption = "🌟 **MOST WANTED** — juara bertahan leaderboard `!vs`!" if is_most_wanted else None
-    await ctx.send(content=caption, file=discord.File(image_buf, filename="wanted.png"))
+    rank, total = get_vs_rank(ctx.guild.id, target.id)
+    if rank is None:
+        tier = "new"
+    elif most:
+        tier = "first"
+    else:
+        tier = "ahead" if wins > losses else "base"
+    comment = next_comment(WANTED_COMMENTS[tier])
+    position = f"#{rank}/{total}" if rank else "Belum pernah duel"
+    title = "Buronan utama" if most else "Dicari"
+    rupiah = f"Rp {reward:,}".replace(",", ".")
+    summary = (f"{title} • {target.display_name} • {rupiah} • {position} • "
+               f"{wins} menang, {losses} kalah • Selisih {wins-losses:+d}\n{comment}")
+    await _send_stats_card(ctx, "wanted.png", summary, build_wanted_poster, target.display_name,
+                           reward, most, wins, losses, rank, total, comment, member=target)
 
 
 @bot.hybrid_command()

@@ -159,6 +159,89 @@ JODOH_COMMENTS = (
     "Kalau nanti jadi dekat, ingat siapa yang ngenalin.",
 )
 
+# Komentar klasemen, profil, dan poster memakai rotasi yang sama.
+LEAGUE_COMMENTS = (
+    "Siapa yang berani nantang penghuni puncak?",
+    "Klasemen hari ini, bahan debat malam ini.",
+    "Yang di atas jangan keburu nyaman.",
+    "Ada yang mau naik peringkat sebelum tidur?",
+    "Satu duel lagi bisa bikin suasana panas.",
+    "Cek posisi dulu, baru pilih lawan.",
+    "Yang baca sampai bawah biasanya lagi cari nama sendiri.",
+    "Simpan tangkapan layar sebelum disalip.",
+)
+
+PROFILE_COMMENTS = {
+    "first": (
+        "Puncak klasemen lagi ada pemiliknya.",
+        "Kursi nomor satu masih hangat.",
+        "Siap jadi lawan terakhir hari ini?",
+        "Paling atas, paling gampang ditantang.",
+        "Namanya jadi patokan satu server.",
+        "Dari sini kelihatan semua penantang.",
+    ),
+    "ahead": (
+        "Tabungan menangnya mulai kelihatan.",
+        "Modal buat nantang papan atas udah ada.",
+        "Lebih sering senyum daripada minta ulang.",
+        "Menang lebih banyak, boleh gaya sedikit.",
+        "Rekornya enak dilihat, lanjutkan!",
+        "Yang mau nantang, siapkan strategi dulu.",
+    ),
+    "even": (
+        "Menang dan kalah kompak banget.",
+        "Rekor seimbang, hati tenang.",
+        "Satu kemenangan lagi buat masuk zona positif.",
+        "Timbangan duel lagi pas di tengah.",
+        "Sama rata, kayak bagi gorengan.",
+        "Duel berikutnya bakal pecah kebuntuan.",
+    ),
+    "behind": (
+        "Hari ini latihan, besok bikin kejutan.",
+        "Kisah comeback selalu mulai dari sini.",
+        "Yang penting berani masuk arena lagi.",
+        "Kalah boleh, pensiun jangan dulu.",
+        "Coba ganti taktik, siapa tahu cocok.",
+        "Rekor bisa dikejar pelan-pelan.",
+    ),
+}
+
+WANTED_COMMENTS = {
+    "new": (
+        "Dicari karena belum kelihatan di arena.",
+        "Poster sudah terbit, duel perdana kapan?",
+        "Terakhir terlihat membaca aturan duel.",
+        "Belum tanding, sudah masuk koran.",
+        "Berkas masih kosong, fotonya sudah siap.",
+        "Saksi cuma ingat foto profilnya.",
+    ),
+    "first": (
+        "Sheriff ikut antre minta tanda tangan.",
+        "Buronan utama, hadiah mentok!",
+        "Kabarnya satu kota hafal wajah ini.",
+        "Nama pertama di buku catatan sheriff.",
+        "Papan pengumuman penuh foto orang ini.",
+        "Juara arena bikin kas kota menipis.",
+    ),
+    "ahead": (
+        "Makin sering menang, makin ramai yang cari.",
+        "Terakhir terlihat membawa pulang poin.",
+        "Jejaknya mengarah ke papan atas.",
+        "Sheriff mulai mencatat gerak-geriknya.",
+        "Pemburu hadiah mulai pasang mata.",
+        "Dicari karena bikin lawan minta rematch.",
+    ),
+    "base": (
+        "Harga poster lebih mahal dari hadiahnya.",
+        "Hadiahnya cukup buat parkir kuda sebentar.",
+        "Sheriff cuma punya uang receh.",
+        "Dicari buat diajak latihan bareng.",
+        "Pemburu hadiah masih hitung ongkos jalan.",
+        "Hadiah bisa naik kalau menang lebih banyak.",
+    ),
+}
+
+
 _remaining = {}
 
 

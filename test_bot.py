@@ -3,7 +3,7 @@ import os
 import tempfile
 import unittest
 from types import SimpleNamespace as Obj
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import bot
 import captions
@@ -14,7 +14,10 @@ class CaptionTests(unittest.TestCase):
     def test_rotation(self):
         groups = [options for _, options in captions.SHIP_CAPTIONS + captions.VS_CAPTIONS]
         groups.append(captions.JODOH_COMMENTS)
-        self.assertEqual(len(set().union(*groups)), 120)
+        groups.extend(captions.PROFILE_COMMENTS.values())
+        groups.extend(captions.WANTED_COMMENTS.values())
+        groups.append(captions.LEAGUE_COMMENTS)
+        self.assertEqual(len(set().union(*groups)), 176)
         with patch.object(captions, "_remaining", {}):
             for group in groups:
                 cycle = [captions.next_comment(group) for _ in group]
@@ -106,7 +109,32 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(bot.record_vs_win(3, 1, 2, 2))
             self.assertFalse(bot.record_vs_win(3, 2, 1, 2))
         member = Obj(id=1, display_name="Alex", display_avatar=Obj(url="https://example.org/avatar"))
-        await bot.vsstats_command.callback(self.ctx, member)
-        embed = self.ctx.send.call_args.kwargs["embed"]
-        self.assertEqual(embed.fields[-1].value, "75.0%")
+        self.ctx.typing = MagicMock()
+        avatar = io.BytesIO()
+        Image.new("RGB", (64, 64), "orange").save(avatar, "PNG")
+        with patch.object(bot, "fetch_avatar_bytes", AsyncMock(return_value=avatar.getvalue())):
+            await bot.vsstats_command.callback(self.ctx, member)
+            self.check_card("vsstats.png", "75.0%")
+            await bot.wanted.callback(self.ctx, member)
+            self.check_card("wanted.png", "Buronan utama • Alex • Rp 2.500.000")
+            await bot.wanted.callback(self.ctx, Obj(id=9, display_name="W"*32))
+            self.check_card("wanted.png", "Rp 500 • Belum pernah duel")
+        self.ctx.guild.get_member = lambda uid: member if uid == 1 else None
+        await bot.vsstats_command.callback(self.ctx)
+        self.check_card("klasemen.png", "#1 Alex • 3 menang, 1 kalah • +2")
         self.assertEqual(bot.get_vs_record(3, 1), (3, 1))
+
+    def check_card(self, filename, text):
+        file = self.ctx.send.call_args.kwargs["file"]
+        self.assertEqual(file.filename, filename)
+        self.assertIn(text, file.description)
+        with Image.open(file.fp) as image:
+            image.verify()
+        file.close()
+
+    async def test_stats_text_fallback(self):
+        self.ctx.typing = MagicMock()
+        with patch.object(bot, "fetch_avatar_bytes", AsyncMock(side_effect=OSError("offline"))):
+            await bot.wanted.callback(self.ctx, Obj(id=9, display_name="Alex"))
+        self.ctx.send.assert_awaited_once()
+        self.assertIn("Alex • Rp 500", self.ctx.send.call_args.args[0])
