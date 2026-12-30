@@ -2,6 +2,23 @@
 
 Bot Discord sederhana: kalau ada yang kirim pesan di channel "trap", otomatis pesan dihapus + member kena timeout.
 
+## Panduan cepat
+
+| Perintah | Kegunaan |
+| --- | --- |
+| `!help` | Pilih kategori dari menu selama 3 menit. |
+| `!vs @user` | Duel dan lihat kapan pasangan yang sama bisa dapat poin lagi. |
+| `!vsstats` | Lihat 10 peserta teratas berdasarkan selisih menang dan kalah. |
+| `!vsstats @user` | Cek peringkat, total duel, menang, kalah, dan persentase kemenangan. |
+| `!remindme 1h30m makan` | Jadwalkan pengingat. Satuan s, m, h, dan d bisa digabung tanpa spasi. |
+| `!remindme list` | Lihat pengingat milikmu di channel ini. Gunakan `!remindme list 2` untuk halaman kedua. |
+| `!remindme cancel ab12cd34` | Ganti contoh ID dengan ID dari konfirmasi atau daftar pengingat. |
+| `!ping` | Cek latensi koneksi bot ke Discord dalam milidetik. |
+
+Untuk versi slash, isi kolom `durasi` di `/remindme` dengan `list` atau `cancel`. Isi kolom `pesan` dengan nomor halaman atau ID yang ingin dibatalkan. Daftar lewat slash hanya terlihat olehmu. Daftar lewat prefix `!` dan pesan pengingat yang jatuh tempo terlihat di channel.
+
+Bot memeriksa pengingat setiap 5 detik. Jika pengiriman gagal, bot mencoba lagi setelah 30 detik dan menggandakan jeda hingga maksimal satu jam. Jika channel tidak ditemukan di cache, bot mencoba mengirim lewat DM.
+
 ## Setup
 
 1. **Buat bot di Discord Developer Portal**

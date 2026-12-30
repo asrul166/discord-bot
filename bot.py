@@ -1,4 +1,5 @@
 import discord
+from copy import deepcopy
 from discord.ext import commands, tasks
 import os
 import json
@@ -471,143 +472,123 @@ def build_ship_image(avatar1_bytes: bytes, avatar2_bytes: bytes, pct: int) -> io
     return buf
 
 
-def _draw_lightning(draw: ImageDraw.ImageDraw, cx: int, H: int, half_width: int, color):
-    """Garis pembatas kilat zig-zag di tengah, ganti dari diagonal lurus biar lebih 'energic'."""
-    points = [
-        (cx, 0),
-        (cx - half_width, H * 0.22),
-        (cx + half_width * 0.4, H * 0.22),
-        (cx - half_width * 0.6, H * 0.5),
-        (cx + half_width, H * 0.5),
-        (cx - half_width * 0.3, H * 0.78),
-        (cx, H),
-    ]
-    draw.line(points, fill=color, width=10, joint="curve")
+def _card_text(draw, at, text, size, color, width, *, italic=False, fallback=""):
+    text = strip_emoji(unicodedata.normalize("NFKC", text)).replace("\ufe0f", "").strip() or fallback
+    face = os.path.join(FONTS_DIR, "DejaVuSans-BoldOblique.ttf") if italic else FONT_BOLD
+    while True:
+        font = ImageFont.truetype(face, size)
+        if draw.textlength(text, font=font) <= width:
+            break
+        if size <= 24:
+            while text and draw.textlength(text + "…", font=font) > width:
+                text = text[:-1]
+            text += "…"
+            break
+        size -= 2
+    draw.text(at, text, fill=color, font=font, anchor="mm")
 
 
-def _radial_gradient(W: int, H: int, center_color, edge_color) -> Image.Image:
-    """Background radial gelap ke terang di tengah, biar berasa 'arena spotlight'."""
-    bg = Image.new("RGB", (W, H), edge_color)
-    max_r = math.hypot(W / 2, H / 2)
-    small = Image.new("RGB", (W // 4, H // 4))
-    small_pixels = small.load()
-    sw, sh = small.size
-    for y in range(sh):
-        for x in range(sw):
-            dx = x * 4 - W / 2
-            dy = y * 4 - H / 2
-            t = min(1.0, math.hypot(dx, dy) / max_r)
-            r = int(center_color[0] + (edge_color[0] - center_color[0]) * t)
-            g = int(center_color[1] + (edge_color[1] - center_color[1]) * t)
-            b = int(center_color[2] + (edge_color[2] - center_color[2]) * t)
-            small_pixels[x, y] = (r, g, b)
-    return small.resize((W, H), Image.BILINEAR)
-
-
-def build_vs_image(avatar1_bytes: bytes, avatar2_bytes: bytes, winner_side: str, score: int, caption: str) -> io.BytesIO:
-    """Tema 'Arena Spotlight': radial glow gelap, avatar bulat dengan ring power, kilat di tengah,
-    power bar di bawah tiap avatar nunjukin skor, pemenang nyala emas + tag WINNER."""
-    W, H = 1200, 600
-
-    if score >= 85:
-        accent = (255, 70, 90)
-    elif score >= 70:
-        accent = (150, 90, 255)
-    else:
-        accent = (80, 170, 255)
-
-    bg = _radial_gradient(W, H, center_color=(35, 32, 45), edge_color=(8, 8, 12))
-    draw = ImageDraw.Draw(bg)
-
-    _draw_lightning(draw, W // 2, H, 70, accent)
-
-    avatar_size = 300
-    gold = (255, 205, 40)
-    grey = (110, 110, 120)
-    ring1 = gold if winner_side == "left" else grey
-    ring2 = gold if winner_side == "right" else grey
-
-    avatar_y = 70
-    left_cx, right_cx = 260, W - 260
-
-    for cx, avatar_bytes, ring_color, side in [
-        (left_cx, avatar1_bytes, ring1, "left"),
-        (right_cx, avatar2_bytes, ring2, "right"),
-    ]:
-        is_winner = side == winner_side
-        ring_w = 12 if is_winner else 6
-        pad = ring_w + 10
-        # glow ring luar buat pemenang (beberapa lapis makin transparan makin keluar)
-        if is_winner:
-            glow_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-            glow_draw = ImageDraw.Draw(glow_layer)
-            for i, alpha_r in enumerate(range(3, 0, -1)):
-                glow_size = avatar_size + pad * 2 + alpha_r * 14
-                glow_alpha = 90 - i * 25
-                glow_draw.ellipse(
-                    (cx - glow_size // 2, avatar_y - alpha_r * 14 + pad, cx + glow_size // 2, avatar_y + avatar_size + alpha_r * 14 + pad),
-                    outline=(*gold, glow_alpha),
-                    width=3,
-                )
-            bg.paste(glow_layer, (0, 0), glow_layer)
-        draw.ellipse(
-            (cx - avatar_size // 2 - pad, avatar_y - pad, cx + avatar_size // 2 + pad, avatar_y + avatar_size + pad),
-            outline=ring_color, width=ring_w,
-        )
-        circle = _make_circle_avatar(avatar_bytes, avatar_size)
-        if not is_winner:
-            alpha = circle.getchannel("A")
-            grayscale = circle.convert("L").convert("RGBA")
-            grayscale.putalpha(alpha)
-            circle = grayscale
-        bg.paste(circle, (cx - avatar_size // 2, avatar_y), circle)
-
-        if is_winner:
-            _draw_crown(draw, cx, avatar_y - 55, 70, 45, gold)
-
-    # VS di tengah dalam lingkaran kecil
-    vs_r = 55
-    draw.ellipse((W // 2 - vs_r, avatar_y + avatar_size // 2 - vs_r, W // 2 + vs_r, avatar_y + avatar_size // 2 + vs_r), fill=(20, 20, 25), outline=accent, width=5)
-    vs_font = _load_font(46, italic=False)
-    vs_text = "VS"
-    vs_w = draw.textlength(vs_text, font=vs_font)
-    draw.text((W // 2 - vs_w // 2, avatar_y + avatar_size // 2 - 30), vs_text, font=vs_font, fill="white")
-
-    # power bar di bawah tiap avatar: pemenang full/tinggi, kalah sisa dari score
-    bar_y = avatar_y + avatar_size + 40
-    bar_w, bar_h = 260, 22
-    winner_pct = score / 100
-    loser_pct = 1 - winner_pct if score < 100 else 0.05
-    for cx, pct, ring_color, side in [
-        (left_cx, winner_pct if winner_side == "left" else loser_pct, ring1, "left"),
-        (right_cx, winner_pct if winner_side == "right" else loser_pct, ring2, "right"),
-    ]:
-        x0 = cx - bar_w // 2
-        draw.rounded_rectangle((x0, bar_y, x0 + bar_w, bar_y + bar_h), radius=bar_h // 2, fill=(40, 40, 48))
-        fill_w = int(bar_w * max(pct, 0.06))
-        draw.rounded_rectangle((x0, bar_y, x0 + fill_w, bar_y + bar_h), radius=bar_h // 2, fill=ring_color)
-
-    winner_tag_font = _load_font(30, italic=False)
-    winner_tag = "WINNER"
-    tag_cx = left_cx if winner_side == "left" else right_cx
-    tag_w = draw.textlength(winner_tag, font=winner_tag_font)
-    draw.text((tag_cx - tag_w // 2, bar_y + bar_h + 12), winner_tag, font=winner_tag_font, fill=gold)
-
-    # caption di bawah, dalam pill gelap
-    caption_font = _load_font(30, italic=True)
-    caption_w = draw.textlength(caption, font=caption_font)
-    badge_y = H - 70
-    draw.rounded_rectangle(
-        (W // 2 - caption_w // 2 - 28, badge_y - 12, W // 2 + caption_w // 2 + 28, badge_y + 42),
-        radius=28, fill=(0, 0, 0),
-        outline=accent, width=2,
-    )
-    draw.text((W // 2 - caption_w // 2, badge_y), caption, font=caption_font, fill="white")
-
+def _card_png(image):
     buf = io.BytesIO()
-    bg.save(buf, format="PNG")
+    image.convert("RGB").save(buf, format="PNG")
     buf.seek(0)
     return buf
+
+
+def build_vs_image(avatar1_bytes, avatar2_bytes, winner_side, score, caption,
+                   name1="Player 1", name2="Player 2", big_match=False):
+    ink, gold = "#090d21", "#ffdf47"
+    bg = Image.new("RGB", (1200, 600), ink)
+    draw = ImageDraw.Draw(bg, "RGBA")
+    for right, (avatar, name, base, light) in enumerate([
+        (avatar1_bytes, name1, "#183ec1", "#55daff"),
+        (avatar2_bytes, name2, "#bb1647", "#ff8666"),
+    ]):
+        cx = 905 if right else 295
+        won = winner_side == ("right" if right else "left")
+        points = score if won else 100 - score
+        panel = Image.new("RGB", (730, 520), base)
+        p = ImageDraw.Draw(panel, "RGBA")
+        for y in range(520):
+            p.line((0, y, 730, y), fill=(5, 7, 32, int(215*(y/520)**2)))
+        for x in range(-100, 1000, 140):
+            p.polygon([(x,0),(x+70,0),(x-270,520),(x-340,520)], fill=(0,0,30,38))
+            p.line((x+85,0,x-255,520), fill=(255,255,255,45), width=3)
+        for y in range(5, 480, 16):
+            r = 5 - y//100
+            for x in range(0, 180, 16):
+                p.ellipse((x-r,y-r,x+r,y+r), fill=(255,255,255,55))
+        if right:
+            panel = ImageOps.mirror(panel)
+        mask = Image.new("L", panel.size)
+        edge = [(0,0),(710,0),(480,520),(0,520)]
+        ImageDraw.Draw(mask).polygon(edge, fill=255)
+        bg.paste(panel, (470 if right else 0, 0), ImageOps.flip(ImageOps.mirror(mask)) if right else mask)
+        ring = gold if won else light
+        for radius, color in [(158, ink), (151, ring), (142, ink)]:
+            draw.ellipse((cx-radius,184-radius,cx+radius,184+radius), fill=color)
+        photo = _make_circle_avatar(avatar, 270)
+        bg.paste(photo, (cx-135,49), photo)
+        draw.polygon([(cx-115,302),(cx+130,302),(cx+110,354),(cx-135,354)], fill=ink)
+        draw.polygon([(cx-110,298),(cx+125,298),(cx+105,348),(cx-130,348)], fill=ring)
+        _card_text(draw, (cx,322), "WINNER" if won else "DEFEAT", 31, ink, 205, italic=True)
+        _card_text(draw, (cx,392), name, 42, "white", 444, fallback=f"Player {right+1}")
+        _card_text(draw, (cx,463), str(points), 68, ring, 188, italic=True)
+        for direction in (-1, 1):
+            for i in range(6):
+                x = cx + direction*(105+i*18)
+                draw.polygon([(x,449),(x+12,449),(x,477),(x-12,477)], fill=ring if i < 3 else (255,255,255,65))
+
+    draw.polygon([(700,0),(747,0),(627,212),(704,212),(452,520),(566,282),(500,282)], fill=gold)
+    font = ImageFont.truetype(os.path.join(FONTS_DIR, "DejaVuSans-BoldOblique.ttf"), 133)
+    draw.text((587,245), "VS", font=font, anchor="mm", fill="white", stroke_width=10, stroke_fill=ink)
+    if big_match:
+        draw.polygon([(476,19),(742,19),(722,74),(456,74)], fill=ink)
+        _card_text(draw, (600,46), "BIG MATCH", 31, gold, 235, italic=True)
+    draw.rectangle((0,515,1200,600), fill=ink)
+    _card_text(draw, (600,555), caption.upper(), 32, "white", 820, italic=True)
+    for start, end, tint in [(0,165,"#55daff"),(1035,1200,"#ff8666")]:
+        draw.rectangle((start,553,end,558), fill=tint)
+    return _card_png(bg)
+
+
+def build_jodoh_image(avatar1, avatar2, name1, name2, today):
+    plum, berry = "#59294f", "#d43062"
+    bg = Image.new("RGB", (1200, 680), "#fff2ed")
+    draw = ImageDraw.Draw(bg, "RGBA")
+    for x in range(0, 1200, 64):
+        draw.rectangle((x,0,x+31,680), fill=(238,119,156,27))
+    for y in range(0, 680, 64):
+        draw.rectangle((0,y,1200,y+31), fill=(238,119,156,27))
+    draw.rounded_rectangle((42,28,1158,652), radius=48, fill="#fff9f3", outline="#e9a7b8", width=3)
+    _card_text(draw, (600,91), "Jodoh Hari Ini", 66, plum, 800, italic=True)
+    for x, y, size in [(152,156,27),(226,98,15),(1016,115,26),(1081,182,13),
+                       (130,489,18),(1060,495,23),(600,511,14),(600,186,14)]:
+        _draw_starburst(draw, x, y, size, size//3, 4, "#efaa43")
+    for i, (avatar, name, cx, angle, tape) in enumerate([
+        (avatar1, name1, 363, 7, "#e7d6ff"), (avatar2, name2, 837, -7, "#ffbdc6")
+    ]):
+        card = Image.new("RGBA", (376,434))
+        pen = ImageDraw.Draw(card)
+        pen.rounded_rectangle((3,21,372,431), radius=12, fill="white", outline="#e9c8cb", width=3)
+        photo = Image.open(io.BytesIO(avatar)).convert("RGBA")
+        card.alpha_composite(ImageOps.fit(photo,(336,313),method=Image.LANCZOS), (20,38))
+        _card_text(pen, (188,389), name, 35, plum, 330, fallback=f"Player {i+1}")
+        pen.rectangle((116,0,260,47), fill=tape)
+        for x in range(129,260,22):
+            pen.line((x,0,x-10,47), fill="white", width=3)
+        card = card.rotate(angle, expand=True, resample=Image.BICUBIC)
+        pos = (cx-card.width//2, 355-card.height//2)
+        shadow = card.getchannel("A").filter(ImageFilter.GaussianBlur(10)).point(lambda a: a//5)
+        bg.paste(plum, (pos[0], pos[1]+10, pos[0]+card.width, pos[1]+10+card.height), shadow)
+        bg.paste(card, pos, card)
+    heart = ImageFont.truetype(FONT_BOLD, 175)
+    for width, color in [(14,"#ed9dad"), (11,"white")]:
+        draw.text((600,355), "♥", font=heart, anchor="mm", fill=berry, stroke_width=width, stroke_fill=color)
+    _draw_starburst(draw, 568,327,13,4,4,"white")
+    date = datetime.date.fromisoformat(today).strftime("%d • %m • %Y")
+    _card_text(draw, (600,609), date + "   /   WIB", 25, berry, 480)
+    return _card_png(bg)
 
 
 # ====== VS BATTLE (siapa menang, reset harian) ======
@@ -674,7 +655,7 @@ def record_vs_win(guild_id: int, id1: int, id2: int, winner_id: int) -> bool:
     loser_id = id2 if winner_id == id1 else id1
 
     cfg = get_guild_config(guild_id) or {}
-    recorded = dict(cfg.get("vs_recorded", {}))
+    recorded = {pair: p for pair, p in cfg.get("vs_recorded", {}).items() if p == period}
 
     if recorded.get(pair_key) == period:
         return False  # pasangan ini udah battle & dicatat di window sekarang, skip biar gak numpuk
@@ -1569,8 +1550,10 @@ def load_state():
 
 
 def save_state(state):
-    with open(STATE_FILE, "w") as f:
+    temp = STATE_FILE + ".tmp"
+    with open(temp, "w", encoding="utf-8") as f:
         json.dump(state, f)
+    os.replace(temp, STATE_FILE)
 
 
 state = load_state()  # key: str(guild_id) -> dict, kecuali "__reminders__" -> list, "__afk__" -> dict
@@ -1587,14 +1570,20 @@ def save_reminders(reminders: list):
 
 def add_reminder(user_id: int, channel_id: int, remind_at: float, message: str):
     reminders = get_reminders()
+    reminder_id = uuid.uuid4().hex
     reminders.append({
-        "id": uuid.uuid4().hex,
+        "id": reminder_id,
         "user_id": user_id,
         "channel_id": channel_id,
         "remind_at": remind_at,
         "message": message,
     })
     save_reminders(reminders)
+    return reminder_id
+
+
+def remove_reminder(reminder_id):
+    save_reminders([r for r in get_reminders() if r["id"] != reminder_id])
 
 
 # ====== AFK ======
@@ -1646,38 +1635,42 @@ def format_relative_time(since_ts: float) -> str:
     return f"{days} hari lalu"
 
 
-DURATION_REGEX = re.compile(r"^(\d+)([smhd])$")
+DURATION_REGEX = re.compile(r"([0-9]{1,10})([smhd])")
 DURATION_MULTIPLIER = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 
 
 def parse_duration(text: str):
-    match = DURATION_REGEX.match(text.strip().lower())
-    if not match:
+    text = text.strip().lower()
+    parts = DURATION_REGEX.findall(text)
+    if not parts or "".join(n + unit for n, unit in parts) != text:
         return None
-    value, unit = match.groups()
-    return int(value) * DURATION_MULTIPLIER[unit]
+    seconds = sum(int(n) * DURATION_MULTIPLIER[unit] for n, unit in parts)
+    return seconds if time.time() + seconds < 253402300800 else None
 
 
-@tasks.loop(seconds=30)
+@tasks.loop(seconds=5)
 async def reminder_task():
     now = time.time()
-    reminders = get_reminders()
-    due = [r for r in reminders if r["remind_at"] <= now]
-    remaining = [r for r in reminders if r["remind_at"] > now]
-
-    if due:
-        save_reminders(remaining)
-        for r in due:
-            content = f"⏰ Reminder buat <@{r['user_id']}>: {r['message']}"
-            try:
-                channel = bot.get_channel(r["channel_id"])
-                if channel:
-                    await channel.send(content)
-                else:
-                    user = await bot.fetch_user(r["user_id"])
-                    await user.send(content)
-            except Exception as e:
-                print(f"[reminder] Gagal kirim reminder: {e}")
+    for r in list(get_reminders()):
+        if r.get("retry_at", r["remind_at"]) > now or r not in get_reminders():
+            continue
+        content = f"⏰ Reminder buat <@{r['user_id']}>: {r['message']}"
+        mentions = discord.AllowedMentions(everyone=False, roles=False,
+                                           users=[discord.Object(id=r["user_id"])])
+        try:
+            channel = bot.get_channel(r["channel_id"])
+            if channel is None:
+                channel = await bot.fetch_user(r["user_id"])
+                if r not in get_reminders():
+                    continue
+            await channel.send(content, allowed_mentions=mentions)
+        except Exception as e:
+            print(f"[reminder] Gagal kirim reminder: {e}")
+            r["attempts"] = min(8, r.get("attempts", 0) + 1)
+            r["retry_at"] = time.time() + min(3600, 30 * 2 ** (r["attempts"] - 1))
+            save_state(state)
+        else:
+            remove_reminder(r["id"])
 
 
 @reminder_task.before_loop
@@ -2118,9 +2111,11 @@ async def vs_command(ctx, user1: discord.Member, user2: discord.Member = None):
 
     async with ctx.typing():
         try:
-            avatar1 = await fetch_avatar_bytes(user1)
-            avatar2 = await fetch_avatar_bytes(user2)
-            image_buf = await asyncio.to_thread(build_vs_image, avatar1, avatar2, winner_side, score, caption)
+            avatar1, avatar2 = await asyncio.gather(fetch_avatar_bytes(user1), fetch_avatar_bytes(user2))
+            image_buf = await asyncio.to_thread(
+                build_vs_image, avatar1, avatar2, winner_side, score, caption,
+                user1.display_name, user2.display_name, big_match,
+            )
         except Exception as e:
             await ctx.send(f"❌ Gagal bikin battle: `{e}`")
             return
@@ -2128,7 +2123,9 @@ async def vs_command(ctx, user1: discord.Member, user2: discord.Member = None):
     newly_recorded = record_vs_win(ctx.guild.id, user1.id, user2.id, winner.id)
 
     header = "🔥 **BIG MATCH!** 🔥 (Top 1 vs Top 2)\n" if big_match else ""
-    footer = "" if newly_recorded else "\n-# ⏳ Udah dicatat di leaderboard periode ini, tunggu reset 5 menit lagi buat nambah poin."
+    reset = (get_vs_period() + 1) * VS_RESET_SECONDS
+    status = "Hasil dicatat" if newly_recorded else "Duel ulang, poin tetap"
+    footer = f"\n-# {status} • Pasangan ini bisa dapat poin lagi <t:{reset}:R>."
     await ctx.send(
         content=f"{header}⚔️ **{user1.display_name}** VS **{user2.display_name}**\n🏆 Pemenang: **{winner.display_name}**{footer}",
         file=discord.File(image_buf, filename="vs.png"),
@@ -2136,8 +2133,24 @@ async def vs_command(ctx, user1: discord.Member, user2: discord.Member = None):
 
 
 @bot.hybrid_command(name="vsstats", aliases=["vstop", "vsleaderboard"])
-async def vsstats_command(ctx):
-    """Liat statistik/leaderboard !vs di server ini. Contoh: !vsstats"""
+async def vsstats_command(ctx, user: discord.Member = None):
+    """Lihat top 10 atau pilih member untuk cek peringkat dan persentase kemenangan."""
+    if user:
+        rank, total = get_vs_rank(ctx.guild.id, user.id)
+        if rank is None:
+            await ctx.send("Member ini belum pernah duel di server ini.")
+            return
+        wins, losses = get_vs_record(ctx.guild.id, user.id)
+        games = wins + losses
+        embed = discord.Embed(title=f"⚔️ Statistik VS • {user.display_name}",
+                              description=f"Peringkat **#{rank}** dari {total} peserta • Net **{wins-losses:+d}**",
+                              color=discord.Color.gold())
+        embed.set_thumbnail(url=user.display_avatar.url)
+        embed.add_field(name="Menang / Kalah", value=f"{wins} / {losses}")
+        embed.add_field(name="Total duel", value=str(games))
+        embed.add_field(name="Win rate", value=f"{wins / max(1, games):.1%}")
+        await ctx.send(embed=embed)
+        return
     leaderboard = get_vs_leaderboard(ctx.guild.id, limit=10)
     if not leaderboard:
         await ctx.send("❌ Belum ada history `!vs` di server ini. Battle dulu gih!")
@@ -2190,7 +2203,22 @@ async def jodoh(ctx):
         return
     match_member = ctx.guild.get_member(match_id)
     comment = JODOH_COMMENTS[compute_ship_percentage(ctx.author.id, match_id) % len(JODOH_COMMENTS)]
-    await ctx.send(f"💘 Jodoh **{ctx.author.display_name}** hari ini adalah **{match_member.display_name}**!\n{comment}")
+    message = f"💘 **{ctx.author.display_name}** × **{match_member.display_name}**\n{comment}"
+    async with ctx.typing():
+        try:
+            avatars = await asyncio.gather(fetch_avatar_bytes(ctx.author), fetch_avatar_bytes(match_member))
+            card = await asyncio.to_thread(
+                build_jodoh_image, *avatars, ctx.author.display_name, match_member.display_name, get_wib_today()
+            )
+        except Exception as exc:
+            print(f"[jodoh] Gagal membuat kartu: {exc}")
+            await ctx.send(message, allowed_mentions=discord.AllowedMentions.none())
+            return
+    try:
+        await ctx.send(message, file=discord.File(card, filename="jodoh.png"),
+                       allowed_mentions=discord.AllowedMentions.none())
+    except discord.Forbidden:
+        await ctx.send(message, allowed_mentions=discord.AllowedMentions.none())
 
 
 @bot.hybrid_command(aliases=["kentang"])
@@ -2336,15 +2364,51 @@ async def fakta(ctx, user: discord.Member = None):
 
 @bot.hybrid_command()
 async def remindme(ctx, durasi: str, *, pesan: str = "Waktunya!"):
-    """Reminder personal. Contoh: !remindme 30m beli pulsa (satuan: s/m/h/d)"""
+    """Isi durasi seperti 1h30m, list untuk daftar, atau cancel dengan ID di kolom pesan."""
+    action = durasi.strip().lower()
+    if action in ("list", "cancel"):
+        mine = sorted((r for r in get_reminders()
+                       if r["user_id"] == ctx.author.id and r["channel_id"] == ctx.channel.id),
+                      key=lambda r: r["remind_at"])
+        if action == "cancel":
+            key = pesan.strip().lower()
+            matches = [r for r in mine if len(key) >= 8 and r["id"].startswith(key)]
+            if len(matches) != 1:
+                await ctx.send("ID tidak ditemukan. Cek `!remindme list` di channel ini.", ephemeral=True)
+                return
+            remove_reminder(matches[0]["id"])
+            await ctx.send(f"✅ Reminder `{key}` dibatalkan.", ephemeral=True)
+            return
+        if not mine:
+            await ctx.send("Kamu belum punya reminder di channel ini.", ephemeral=True)
+            return
+        page = int(pesan) if re.fullmatch(r"[0-9]{1,8}", pesan) else 1
+        pages = (len(mine) + 9) // 10
+        if not 1 <= page <= pages:
+            await ctx.send(f"Pilih halaman 1 sampai {pages}.", ephemeral=True)
+            return
+        lines = []
+        for r in mine[(page-1)*10:page*10]:
+            preview = discord.utils.escape_markdown(" ".join(r["message"].split())[:40])
+            when = int(r.get("retry_at", r["remind_at"]))
+            label = "coba lagi " if "retry_at" in r else ""
+            lines.append(f"`{r['id'][:8]}` • {label}<t:{when}:R> • {preview}")
+        await ctx.send(f"**Reminder di sini • Halaman {page}/{pages}**\n" + "\n".join(lines)
+                       + "\n`!remindme list nomor_halaman` • `!remindme cancel ID`",
+                       ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+        return
     seconds = parse_duration(durasi)
     if seconds is None or seconds <= 0:
         await ctx.send("❌ Format durasi salah. Pakai angka + satuan, contoh: `30m`, `2h`, `1d`, `45s`")
         return
 
+    if len(pesan) > 1900:
+        await ctx.send("Pesan reminder maksimal 1.900 karakter.")
+        return
     remind_at = time.time() + seconds
-    add_reminder(ctx.author.id, ctx.channel.id, remind_at, pesan)
-    await ctx.send(f"⏰ Oke {ctx.author.display_name}, aku ingetin **{pesan}** dalam **{durasi}** lagi.")
+    key = add_reminder(ctx.author.id, ctx.channel.id, remind_at, pesan)[:8]
+    await ctx.send(f"⏰ Reminder `{key}` dijadwalkan <t:{int(remind_at)}:F> (<t:{int(remind_at)}:R>)."
+                   f"\nBatalkan dengan `!remindme cancel {key}`.")
 
 
 @bot.hybrid_command()
@@ -2354,12 +2418,43 @@ async def afk(ctx, *, reason: str = "AFK"):
     await ctx.send(f"💤 Oke {ctx.author.display_name}, status kamu sekarang AFK: **{reason}**")
 
 
+class HelpView(discord.ui.View):
+    def __init__(self, owner_id, embed):
+        super().__init__(timeout=180)
+        self.owner_id = owner_id
+        self.full = embed
+        for i, field in enumerate(embed.fields):
+            self.category.add_option(label=field.name, value=str(i))
+
+    async def interaction_check(self, interaction):
+        if interaction.user.id == self.owner_id:
+            return True
+        await interaction.response.send_message("Buka `/help` untuk pilih kategori sendiri.", ephemeral=True)
+        return False
+
+    @discord.ui.select(placeholder="Pilih kategori", options=[discord.SelectOption(label="Semua command", value="all")])
+    async def category(self, interaction, select):
+        choice = select.values[0]
+        embed = deepcopy(self.full)
+        if choice != "all":
+            field = self.full.fields[int(choice)]
+            embed.clear_fields()
+            embed.add_field(name=field.name, value=field.value, inline=False)
+        await interaction.response.edit_message(embed=embed, view=self)
+
+    async def on_timeout(self):
+        try:
+            await self.message.edit(embed=self.full, view=None)
+        except discord.HTTPException:
+            pass
+
+
 @bot.hybrid_command(name="help")
 async def help_command(ctx):
     """Nunjukin semua fitur/command yang ada."""
     embed = discord.Embed(
         title="📖 Daftar Command",
-        description="Prefix: `!`",
+        description="Gunakan `!` atau `/`. Pilih kategori di bawah untuk menyaring daftar.",
         color=discord.Color.blurple(),
     )
 
@@ -2367,7 +2462,7 @@ async def help_command(ctx):
         name="🎉 Fun & Social",
         value=(
             "`!vs @user` — Battle 2 orang, hasil reset tiap 5 menit\n"
-            "`!vsstats` — Leaderboard kemenangan !vs (top 1 & 2 = BIG MATCH)\n"
+            "`!vsstats [@user]` — Top 10 atau statistik duel member\n"
             "`!ship @a @b` — Ship 2 orang, dapet persentase jodoh\n"
             "`!rate @user [kategori]` — Kasih skor random\n"
             "`!nasib` — Ramalan ngaco harian\n"
@@ -2387,11 +2482,12 @@ async def help_command(ctx):
         name="🛠️ Utility",
         value=(
             "`!quote [teks | Nama]` — Bikin gambar quote (bisa reply pesan)\n"
-            "`!remindme <durasi> <pesan>` — Reminder personal (contoh: `30m`, `2h`, `1d`)\n"
+            "`!remindme 1h30m makan` — Jadwalkan pengingat\n"
+            "`!remindme list` / `!remindme cancel ID` — Cek atau batalkan pengingat di sini\n"
             "`!afk [alasan]` — Set status AFK, auto notify orang yang mention/reply ke kamu\n"
             "`!sotdnow` — Post Song of the Day sekarang\n"
             "`!trapstatus` — Cek status trap channel\n"
-            "`!ping` — Cek bot masih hidup"
+            "`!ping` — Cek latensi bot"
         ),
         inline=False,
     )
@@ -2410,12 +2506,16 @@ async def help_command(ctx):
     )
 
     embed.set_footer(text="Tips: banyak command bisa dipakai tanpa mention user (otomatis pakai diri sendiri).")
-    await ctx.send(embed=embed)
+    view = HelpView(ctx.author.id, embed)
+    view.message = await ctx.send(embed=embed, view=view)
 
 
 @bot.hybrid_command()
 async def ping(ctx):
-    await ctx.send("pong")
+    """Cek latensi koneksi bot ke Discord."""
+    latency = bot.latency
+    value = f"{latency * 1000:.0f} ms" if math.isfinite(latency) else "mengukur latensi…"
+    await ctx.send(f"🏓 Pong! {value}")
 
 
 @bot.command()

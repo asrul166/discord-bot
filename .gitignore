@@ -1,4 +1,6 @@
 downloads/
+.testdeps/
 trap_state.json
+trap_state.json.tmp
 __pycache__/
 *.pyc
